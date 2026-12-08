@@ -29,6 +29,7 @@ namespace {
   // Type icon shown on the stage when the file has neither an image nor a text preview, also while one loads.
   constexpr float kFallbackIconSize = 128.0F;
   constexpr float kStatusPillHeight = 20.0F;
+  constexpr float kDetailsToggleSize = 24.0F;
 
   // One compact contents line for a selected folder; Properties keeps the detailed inspection notes.
   std::string folderContentsLine(const luciole::FolderTotalsSnapshot& totals) {
@@ -91,6 +92,7 @@ public:
   }
 
   bool hasFrame() const { return m_frame && m_texture.valid(); }
+  const luciole::VideoPreviewFrame* frame() const { return hasFrame() ? m_frame.get() : nullptr; }
   void setPaused(bool paused) {
     if (paused != m_paused) {
       m_paused = paused;
@@ -248,7 +250,6 @@ FilePreviewView::FilePreviewView(
            }},
       std::move(text)
   );
-  // Every file shows in the same fixed stage, so stepping through files never moves the name or Details.
   body->content()->addChild(
       ui::column(
           {.out = &m_stage, .align = FlexAlign::Center, .justify = FlexJustify::Center}, std::move(image),
@@ -266,25 +267,7 @@ FilePreviewView::FilePreviewView(
   body->content()->addChild(
       ui::label({.out = &m_name, .fontWeight = FontWeight::SemiBold, .maxLines = 3, .configure = literal})
   );
-  auto details = std::make_unique<FileMetadataView>();
-  m_metadata = details.get();
-  Flex* card = nullptr;
-  // A short preview status ("Truncated", "File changed") rides in the Details heading, taking no row of its own.
-  auto detailsCard = luciole::card(
-      i18n::tr("common.details"), &card,
-      ui::row(
-          {.out = &m_statusPill,
-           .align = FlexAlign::Center,
-           .paddingH = Style::spaceSm,
-           .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
-           .radius = kStatusPillHeight / 2.0F,
-           .height = kStatusPillHeight},
-          ui::label({.out = &m_status, .fontSize = Style::fontSizeCaption, .maxLines = 1, .configure = literal})
-      )
-  );
-  m_details = detailsCard.get();
-  card->addChild(std::move(details));
-  body->content()->addChild(std::move(detailsCard));
+  body->content()->addChild(makeDetailsCard());
   addChild(std::move(body));
   if (quick) {
     addChild(
@@ -333,6 +316,53 @@ FilePreviewView::FilePreviewView(
       )
   );
 }
+std::unique_ptr<Flex> FilePreviewView::makeDetailsCard() {
+  auto card = luciole::card(
+      i18n::tr("common.details"), &m_detailsBody,
+      ui::row(
+          {.align = FlexAlign::Center, .gap = Style::spaceXs},
+          ui::row(
+              {.out = &m_statusPill,
+               .align = FlexAlign::Center,
+               .paddingH = Style::spaceSm,
+               .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
+               .radius = kStatusPillHeight / 2.0F,
+               .height = kStatusPillHeight},
+              ui::label(
+                  {.out = &m_status,
+                   .fontSize = Style::fontSizeCaption,
+                   .maxLines = 1,
+                   .configure = [](Label& label) { label.setUseMarkup(false); }}
+              )
+          ),
+          ui::button(
+              {.out = &m_detailsToggle,
+               .glyph = "chevron-up",
+               .glyphSize = Style::baseGlyphSize,
+               .controlHeight = kDetailsToggleSize,
+               .variant = ButtonVariant::Ghost,
+               .tooltip = i18n::tr("preview.panel.collapse-details"),
+               .padding = Style::spaceXs,
+               .width = kDetailsToggleSize,
+               .onClick = [this] { toggleDetails(); }}
+          )
+      )
+  );
+  auto details = std::make_unique<FileMetadataView>();
+  m_metadata = details.get();
+  m_detailsBody->addChild(std::move(details));
+  m_details = card.get();
+  return card;
+}
+
+void FilePreviewView::toggleDetails() {
+  const bool show = !m_detailsBody->visible();
+  m_detailsBody->setVisible(show);
+  m_detailsBody->setParticipatesInLayout(show);
+  m_detailsToggle->setGlyph(show ? "chevron-up" : "chevron-down");
+  m_detailsToggle->setTooltip(i18n::tr(show ? "preview.panel.collapse-details" : "preview.panel.expand-details"));
+}
+
 void FilePreviewView::sync(
     const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel,
     luciole::TimeFormat timeFormat, bool expanded
@@ -347,8 +377,15 @@ void FilePreviewView::sync(
   }
   m_name->setMaxWidth(budget);
   // Half the card: the "Details" heading keeps its room beside the badge.
-  m_status->setMaxWidth(std::max(40.0F, budget / 2.0F - Style::spaceSm * 2));
-  const auto stage = luciole::previewStage(width, height, m_quick, expanded);
+  m_status->setMaxWidth(std::max(40.0F, budget / 2.0F - Style::spaceSm * 2 - kDetailsToggleSize));
+  const auto& entry = snapshot.entry;
+  const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
+  const auto* videoFrame = entry && m_videoImage ? m_videoImage->frame() : nullptr;
+  auto mediaSize = pixels ? std::pair{pixels->width, pixels->height} : std::pair{0, 0};
+  if (videoFrame) {
+    mediaSize = {videoFrame->width, videoFrame->height};
+  }
+  const auto stage = luciole::previewStage(width, height, m_quick, expanded, mediaSize.first, mediaSize.second);
   // The stage holds the image box plus room for its shadow; the text page fills all of it.
   const float stageHeight = stage.height + luciole::kPreviewImageInset * 2;
   m_stage->setMinHeight(stageHeight);
@@ -358,7 +395,6 @@ void FilePreviewView::sync(
   m_text->label().setMaxWidth(
       std::max(40.0F, budget - Style::spaceSm * 2 - Style::scrollbarWidth - Style::scrollbarGap)
   );
-  const auto& entry = snapshot.entry;
   const std::string location = entry ? entry->location().uri() : "";
   if (location != m_location) {
     m_location = location;
@@ -403,7 +439,6 @@ void FilePreviewView::sync(
     );
     m_image->bind(luciole::iconSource(entry->icon), colorSpecFromRole(ColorRole::OnSurface));
   }
-  const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
   if (pixels) {
     // The image box is the whole stage; FileIcon contains the picture in it and rounds the fitted rect.
     m_image->setIconSize(stage.width);
@@ -416,7 +451,7 @@ void FilePreviewView::sync(
     m_image->setPreparedImage(nullptr);
   }
   const bool page = !pixels && !snapshot.text.empty();
-  const bool playingVideo = entry && m_videoImage && m_videoImage->hasFrame();
+  const bool playingVideo = videoFrame != nullptr;
   if (m_videoImage) {
     if (playingVideo) {
       m_videoImage->fit(stage.width, stage.height);

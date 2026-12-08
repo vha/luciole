@@ -1479,9 +1479,11 @@
     "panel": {
       "calculating": "Calculating…",
       "close": "Close preview",
+      "collapse-details": "Collapse details",
       "collapse-text-preview": "Collapse text preview",
       "contents": "Contents",
       "empty": "Select an item to preview",
+      "expand-details": "Expand details",
       "expand-text-preview": "Expand text preview",
       "file-size": "File Size",
       "open-with": "Open With…",

@@ -36,6 +36,8 @@ public:
 
 private:
   void updateTextHighlights();
+  std::unique_ptr<Flex> makeDetailsCard();
+  void toggleDetails();
 
   luciole::FileIcon* m_image;
   PreviewVideoImage* m_videoImage = nullptr;
@@ -44,8 +46,8 @@ private:
   FileMetadataView* m_metadata;
   Button* m_expandPreview = nullptr;
   bool m_expanded = false;
-  // The fixed preview box, the text page shown in it in place of the image, and the status badge on Details.
-  Flex *m_details, *m_stage, *m_page, *m_statusPill;
+  Flex *m_details, *m_detailsBody, *m_stage, *m_page, *m_statusPill;
+  Button* m_detailsToggle;
   Button *m_open, *m_openWith;
   ScrollView *m_scroll, *m_textScroll;
   std::string m_location;

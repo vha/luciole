@@ -13,7 +13,6 @@ namespace luciole {
   // Softer than the popup default (0.55): previews rest on the pane rather than floating over content.
   inline constexpr ShadowStyle kPreviewShadow{.direction = ShadowDirection::Down, .alpha = 0.35F};
 
-  // The fixed box every preview (image, text page, or type icon) is shown in, so the facts below it never move.
   struct PreviewStage {
     float width, height;
   };
@@ -24,11 +23,15 @@ namespace luciole {
   // Room for quick preview chrome when the text box takes precedence over Details.
   inline constexpr float kExpandedQuickLookReserve = 128.0F;
 
-  inline PreviewStage previewStage(float width, float height, bool quick, bool expanded = false) {
+  inline PreviewStage
+  previewStage(float width, float height, bool quick, bool expanded = false, int mediaWidth = 0, int mediaHeight = 0) {
     // Full content width, so images line up with the Details card; only above and below keep room for the shadow.
     const float stageWidth = std::max(40.0F, width - Style::spaceMd * 2 - Style::scrollbarWidth - Style::scrollbarGap);
     if (quick && expanded) {
       return {stageWidth, std::max(80.0F, height - kExpandedQuickLookReserve - kPreviewImageInset * 2)};
+    }
+    if (!quick && mediaWidth > 0 && mediaHeight > 0) {
+      return {stageWidth, stageWidth * static_cast<float>(mediaHeight) / static_cast<float>(mediaWidth)};
     }
     // About 4:3, capped so the Details card stays in view.
     const float cap = std::max(80.0F, (quick ? height - kQuickLookReserve : height * 0.5F) - kPreviewImageInset * 2);
@@ -37,7 +40,7 @@ namespace luciole {
 
   // Texture side to request for a source image contained in the stage.
   inline int previewImagePixels(int sourceWidth, int sourceHeight, float width, float height, float scale, bool quick) {
-    const auto stage = previewStage(width, height, quick);
+    const auto stage = previewStage(width, height, quick, false, sourceWidth, sourceHeight);
     float extent = std::max(stage.width, stage.height);
     if (sourceWidth > 0 && sourceHeight > 0) {
       const float fit =

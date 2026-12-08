@@ -4,11 +4,13 @@ See what a file contains and inspect its details without opening it.
 
 ## Use the side preview
 
-The side preview is on by default. `F8` toggles it, and **Settings → Appearance → Show Preview** controls it too. Drag its divider to change the saved width. Small windows collapse it temporarily when there is no room.
+The side preview is on by default. `F8` toggles it, and **Settings → Appearance → Show Preview** controls it too. Drag its divider to change the saved width. Images and videos scale to fit the pane's width. Scroll down to see the details below tall previews. Small windows collapse the pane temporarily when there is no room.
 
 ![The side preview of an image with its details](assets/preview-side.webp)
 
 It shows essential facts such as size, dimensions, format and duration when available. Selecting a folder shows its calculated size and how many files and folders it holds. Large folders may take a moment or report a partial result.
+
+Use the chevron in the **Details** header to hide or show the metadata in either preview.
 
 A **Tags** row displays the selected local item's `user.xdg.tags` metadata when present. The same row appears in Quick Preview and Properties.
 

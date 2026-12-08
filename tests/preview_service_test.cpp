@@ -238,10 +238,16 @@ namespace {
     // Expanded, a quick text preview grows past the compact cap; the docked pane ignores the flag.
     TEST_CHECK(luciole::previewStage(600, 700, true, true).height > luciole::previewStage(600, 700, true).height);
     TEST_CHECK(luciole::previewStage(600, 620, false, true).height == luciole::previewStage(600, 620, false).height);
-    // A portrait image is bounded by the stage height, a landscape one by the narrow pane's width.
-    const auto stage = luciole::previewStage(320, 1300, false);
-    const int portrait = luciole::previewImagePixels(1000, 3000, 320, 1300, 1, false);
-    TEST_CHECK(std::abs(portrait - static_cast<int>(std::ceil(stage.height))) <= 1);
+    // Docked media fits the pane's width, even when it needs to scroll vertically.
+    const auto portrait = luciole::previewStage(320, 480, false, false, 1000, 3000);
+    TEST_CHECK(std::abs(portrait.height - portrait.width * 3) < 1);
+    const int portraitPixels = luciole::previewImagePixels(1000, 3000, 320, 480, 1, false);
+    TEST_CHECK(std::abs(portraitPixels - static_cast<int>(std::ceil(portrait.height))) <= 1);
+    const auto narrow = luciole::previewStage(320, 480, false, false, 1920, 1080);
+    const auto wide = luciole::previewStage(700, 480, false, false, 1920, 1080);
+    TEST_CHECK(wide.width > narrow.width && wide.height > narrow.height);
+    TEST_CHECK(std::abs(wide.height - wide.width * 9 / 16) < 1);
+    TEST_CHECK(luciole::previewStage(700, 480, true, false, 1920, 1080).height < wide.height);
     TEST_CHECK(luciole::previewImagePixels(3840, 2160, 320, 1300, 1, false) <= 320);
     const int retina = luciole::previewImagePixels(3840, 2160, 800, 720, 2, false);
     TEST_CHECK(retina > 1024 && retina <= 2048);

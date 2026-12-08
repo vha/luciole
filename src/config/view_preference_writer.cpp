@@ -257,7 +257,8 @@ void luciole::ViewPreferenceWriter::saveColumnWidths(DetailsColumnWidths widths)
        {BrowserPreference::GroupColumnWidth, widths[7]},
        {BrowserPreference::PermissionsColumnWidth, widths[8]},
        {BrowserPreference::LocationColumnWidth, widths[9]},
-       {BrowserPreference::ItemsColumnWidth, widths[10]}}
+       {BrowserPreference::ItemsColumnWidth, widths[10]},
+       {BrowserPreference::TagsColumnWidth, widths[11]}}
   );
 }
 void luciole::ViewPreferenceWriter::saveDetailsColumns(DetailsColumnVisibility visibility) {
@@ -272,6 +273,7 @@ void luciole::ViewPreferenceWriter::saveDetailsColumns(DetailsColumnVisibility v
       {BrowserPreference::ShowPermissionsColumn, visibility.permissions},
       {BrowserPreference::ShowLocationColumn, visibility.location},
       {BrowserPreference::ShowItemsColumn, visibility.items},
+      {BrowserPreference::ShowTagsColumn, visibility.tags},
 
   });
 }

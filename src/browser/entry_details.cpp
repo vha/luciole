@@ -19,6 +19,8 @@ std::uint8_t luciole::entryColumnDetails(DetailsColumn column) {
     return EntryDetails::Group;
   case DetailsColumn::Permissions:
     return EntryDetails::Permissions;
+  case DetailsColumn::Tags:
+    return EntryDetails::Tags;
   default:
     return 0;
   }
@@ -63,6 +65,8 @@ std::string luciole::entryColumnText(
   case DetailsColumn::Items:
     // Only folders hold items; their counts come from BrowserController.
     return {};
+  case DetailsColumn::Tags:
+    return std::string(entry.fileTags());
   }
   return i18n::tr("common.unknown");
 }

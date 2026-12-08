@@ -13,6 +13,8 @@ namespace luciole {
   std::string fileTypeDescription(FileType type, bool symlink, InternedText contentType);
   // MIME inheritance includes application-based text formats; image/media renderers take precedence.
   bool contentTypeIsText(const std::string& contentType);
+  // Reads the local item's own tag metadata. Call on a worker.
+  std::string readFileTags(const std::string& path);
 
   // Provider-reported access facts, not promises that an operation will succeed.
   // nullopt is unknown; false is a reported negative, not a missing attribute.

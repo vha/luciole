@@ -17,7 +17,7 @@ namespace luciole {
   public:
     FileIcon(FileIconCache& cache, float size, ThumbnailService* thumbnails = nullptr);
     void bindFile(const DirectoryEntry& entry, ColorSpec foreground);
-    void setEmblems(bool link, bool readOnly);
+    void setEmblems(bool link, bool readOnly, bool tagged);
     void setThumbnailVisible(bool visible);
     void releaseFile(Renderer& renderer);
     ~FileIcon() override;
@@ -47,8 +47,10 @@ namespace luciole {
     ImageNode* m_image = nullptr;
     Flex* m_linkEmblem = nullptr;
     Flex* m_readOnlyEmblem = nullptr;
+    Flex* m_tagEmblem = nullptr;
     Glyph* m_linkGlyph = nullptr;
     Glyph* m_readOnlyGlyph = nullptr;
+    Glyph* m_tagGlyph = nullptr;
     SharedTextureCache::Lease m_texture;
     std::shared_ptr<const LoadedImageFile> m_requestedPixels;
     bool m_textureSymbolic = false;

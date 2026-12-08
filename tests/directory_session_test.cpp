@@ -25,6 +25,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/xattr.h>
 #include <thread>
 #include <unistd.h>
 
@@ -442,6 +443,28 @@ namespace {
     fixture.write("renamed");
     pump.until([&session] { return hasEntry(session, "renamed"); });
     TEST_CHECK(entry(session, "renamed").id != id);
+  }
+
+  void testTagChanges(Pump& pump) {
+    Fixture fixture;
+    fixture.write("file.txt", "unchanged");
+    const auto file = fixture.path / "file.txt";
+    fs::create_directory(fixture.path / "folder");
+    TEST_CHECK(::setxattr((fixture.path / "folder").c_str(), "user.xdg.tags", "folder-tag", 10, 0) == 0);
+
+    DirectorySession session;
+    session.setCatalogueEnabled(true);
+    session.open(fixture.location());
+    ready(pump, session);
+    const auto id = entry(session, "file.txt").id;
+    TEST_CHECK(entry(session, "file.txt").fileTags().empty());
+    TEST_CHECK(entry(session, "folder").fileTags() == "folder-tag");
+    const std::string tags = "00, café, , to review";
+    TEST_CHECK(::setxattr(file.c_str(), "user.xdg.tags", tags.data(), tags.size(), 0) == 0);
+    pump.until([&] { return entry(session, "file.txt").fileTags() == "00, café, to review"; });
+    TEST_CHECK(entry(session, "file.txt").id == id);
+    TEST_CHECK(::removexattr(file.c_str(), "user.xdg.tags") == 0);
+    pump.until([&] { return entry(session, "file.txt").fileTags().empty(); });
   }
 
   void testSearchSnapshotOwnership(Pump& pump) {
@@ -970,6 +993,7 @@ namespace {
     fixture.write(raw, "raw bytes");
     fixture.write("Straße.txt", "Unicode");
     fixture.write("picture", std::string("\x89PNG\r\n\x1a\n", 8) + std::string(64, '\0'));
+    TEST_CHECK(::setxattr((fixture.path / "picture").c_str(), "user.xdg.tags", "00,photo", 8, 0) == 0);
     fixture.write(".hidden", "file10.txt\n");
     const std::vector<std::string> iconFiles{"movie.mp4",        "second.mp4", "film.mkv",     "uppercase.MP4",
                                              "Straße-動画.webm", "photo.png",  "document.pdf", "bundle.tar.gz",
@@ -1040,6 +1064,7 @@ namespace {
     TEST_CHECK(rich.sameCatalogue(initial) && pending.metadataPending && !initial.known(pictureIndex));
     const auto& picture = *rich.known(pictureIndex);
     TEST_CHECK(!picture.metadataPending && !picture.metadataFailed && picture.contentType == "image/png");
+    TEST_CHECK(picture.fileTags() == "00, photo");
     TEST_CHECK(picture.identity() && picture.contentRevision && picture.size == 72);
     TEST_CHECK(
         rich.known(hiddenIndex)->hidden && rich.known(rawIndex)->displayName() == initial.brief(rawIndex).displayName
@@ -1274,6 +1299,7 @@ int main() {
     testIconPassSlices(pump);
     testIconsDropWithFolder(pump);
     testEnumerationAndMonitoring(pump);
+    testTagChanges(pump);
     testSearchSnapshotOwnership(pump);
     testGenerationAndLifetime(pump);
     testChangesDuringLoading(pump);

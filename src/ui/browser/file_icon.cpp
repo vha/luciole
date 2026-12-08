@@ -21,7 +21,7 @@ luciole::FileIcon::FileIcon(FileIconCache& cache, float size, ThumbnailService* 
   m_image->setFitMode(ImageFitMode::Contain);
   for (const auto& [badge, glyph, name] :
        {std::tuple{&m_linkEmblem, &m_linkGlyph, "arrow-up-right"},
-        std::tuple{&m_readOnlyEmblem, &m_readOnlyGlyph, "lock"}}) {
+        std::tuple{&m_readOnlyEmblem, &m_readOnlyGlyph, "lock"}, std::tuple{&m_tagEmblem, &m_tagGlyph, "tag"}}) {
     addChild(
         ui::row(
             {.out = badge,
@@ -45,7 +45,7 @@ luciole::FileIcon::~FileIcon() {
   m_texture.reset();
 }
 void luciole::FileIcon::bind(const FileIconSource& source, ColorSpec foreground) {
-  setEmblems(false, false);
+  setEmblems(false, false, false);
   if (!m_thumbnailSource && source == m_source && foreground == m_foreground) {
     return;
   }
@@ -87,10 +87,11 @@ void luciole::FileIcon::bindFile(const DirectoryEntry& entry, ColorSpec foregrou
   m_foreground = foreground;
   markLayoutDirty();
 }
-void luciole::FileIcon::setEmblems(bool link, bool readOnly) {
-  if (m_linkEmblem->visible() != link || m_readOnlyEmblem->visible() != readOnly) {
+void luciole::FileIcon::setEmblems(bool link, bool readOnly, bool tagged) {
+  if (m_linkEmblem->visible() != link || m_readOnlyEmblem->visible() != readOnly || m_tagEmblem->visible() != tagged) {
     m_linkEmblem->setVisible(link);
     m_readOnlyEmblem->setVisible(readOnly);
+    m_tagEmblem->setVisible(tagged);
     markLayoutDirty();
   }
 }
@@ -108,7 +109,7 @@ void luciole::FileIcon::setThumbnailVisible(bool visible) {
   }
 }
 void luciole::FileIcon::releaseFile(Renderer&) {
-  setEmblems(false, false);
+  setEmblems(false, false, false);
   const bool changed = m_prepared || m_thumbnailSource || m_thumbnail || m_asset || !m_texture.empty();
   m_prepared.reset();
   m_thumbnailSource.reset();
@@ -223,7 +224,10 @@ void luciole::FileIcon::doLayout(Renderer& renderer) {
     m_shadow->setPosition(left + static_cast<float>(offset.x), bottom - imageHeight + static_cast<float>(offset.y));
     m_shadow->setFrameSize(imageWidth, imageHeight);
   }
-  const float badgeSize = std::clamp(m_size * 0.3F, 12.0F, 22.0F);
+  float badgeSize = std::clamp(m_size * 0.3F, 12.0F, 22.0F);
+  if (m_tagEmblem->visible() && m_readOnlyEmblem->visible()) {
+    badgeSize = std::min(badgeSize, height() * 0.5F);
+  }
   m_linkGlyph->setGlyphSize(badgeSize * 0.68F);
   m_readOnlyGlyph->setGlyphSize(badgeSize * 0.64F);
   if (m_linkEmblem->visible()) {
@@ -231,6 +235,10 @@ void luciole::FileIcon::doLayout(Renderer& renderer) {
   }
   if (m_readOnlyEmblem->visible()) {
     m_readOnlyEmblem->arrange(renderer, {left + imageWidth - badgeSize, bottom - badgeSize, badgeSize, badgeSize});
+  }
+  if (m_tagEmblem->visible()) {
+    m_tagGlyph->setGlyphSize(badgeSize * 0.68F);
+    m_tagEmblem->arrange(renderer, {left + imageWidth - badgeSize, bottom - imageHeight, badgeSize, badgeSize});
   }
 }
 void luciole::FileIcon::doInvalidateGpuResources(Renderer&) {

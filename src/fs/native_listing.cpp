@@ -444,6 +444,9 @@ luciole::listNativeFolder(const std::string& path, std::size_t entryLimit, GCanc
     entry.contentRevision = ChangeRevision{
         .seconds = static_cast<std::uint64_t>(info.stx_ctime.tv_sec), .nanoseconds = info.stx_ctime.tv_nsec
     };
+    if (!result.network && (S_ISREG(mode) || S_ISDIR(mode))) {
+      entry.setFileTags(readFileTags(full));
+    }
     entry.icon = icons.getLocal(
         name, gioFileType(mode), entry.contentType ? entry.contentType->c_str() : nullptr, *folderLocation
     );

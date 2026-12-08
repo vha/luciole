@@ -10,6 +10,8 @@ The side preview is on by default. `F8` toggles it, and **Settings → Appearanc
 
 It shows essential facts such as size, dimensions, format and duration when available. Selecting a folder shows its calculated size and how many files and folders it holds. Large folders may take a moment or report a partial result.
 
+A **Tags** row displays the selected local item's `user.xdg.tags` metadata when present. The same row appears in Quick Preview and Properties.
+
 ## Open a quick preview
 
 Select one item and press `Space`. Press `Space` or `Escape` to close it.

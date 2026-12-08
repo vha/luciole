@@ -556,7 +556,8 @@ struct luciole::DirectorySession::State : std::enable_shared_from_this<State> {
           break;
         }
         const auto brief = job.entries.brief(index);
-        const auto file = gioFile(job.folder->child(std::string(brief.name)));
+        const auto location = job.folder->child(std::string(brief.name));
+        const auto file = gioFile(location);
         const auto attributes = browseAttributes(details, job.network);
         const GioPtr<GFileInfo> info(
             g_file_query_info(file.get(), attributes.c_str(), G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, cancellable, nullptr)
@@ -564,6 +565,14 @@ struct luciole::DirectorySession::State : std::enable_shared_from_this<State> {
         DirectoryEntry entry;
         if (info) {
           entry = readEntry(info.get(), job.folder, icons, true, false);
+          if (!job.network
+              && (details & EntryDetails::Tags)
+              && !entry.symlink
+              && (entry.type == FileType::Regular || entry.type == FileType::Directory)) {
+            if (const auto path = location.nativePath()) {
+              entry.setFileTags(readFileTags(*path));
+            }
+          }
         } else {
           entry.place = EntryPlace::inFolder(job.folder);
           entry.name = brief.name;

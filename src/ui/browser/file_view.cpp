@@ -151,7 +151,10 @@ namespace {
       m_icon->bindFile(entry, itemContent(chosen, hover, ColorRole::OnSurface));
       m_iconSize = iconSize;
       m_icon->setIconSize(m_iconSize);
-      m_icon->setEmblems(presentation.showEmblems && entry.symlink, presentation.showEmblems && readOnly);
+      m_icon->setEmblems(
+          presentation.showEmblems && entry.symlink, presentation.showEmblems && readOnly,
+          presentation.showEmblems && !entry.fileTags().empty()
+      );
       m_name->setText(tree.status.empty() ? entry.displayName() : entry.displayName() + " · " + tree.status);
       m_name->setEllipsize(
           presentation.filenameTruncation == luciole::FilenameTruncation::Middle ? TextEllipsize::Middle
@@ -324,15 +327,20 @@ namespace {
       m_icon->setOpacity(cut ? 0.4F : entry.hidden ? kHiddenIconOpacity : 1.0F);
       const float textOpacity = entry.hidden && !selected ? kHiddenTextOpacity : 1.0F;
       m_name->setOpacity(renaming ? 0.0F : textOpacity);
-      for (auto* label : {m_parent, m_captions[0], m_captions[1], m_captions[2]}) {
+      m_parent->setOpacity(textOpacity);
+      for (auto* label : m_captions) {
         label->setOpacity(textOpacity);
       }
       m_presentation = presentation;
       m_iconSize = iconSize;
       m_icon->setIconSize(iconSize);
       m_icon->bindFile(entry, itemContent(chosen, hover, ColorRole::OnSurface));
-      m_icon->setEmblems(presentation.showEmblems && entry.symlink, presentation.showEmblems && readOnly);
+      m_icon->setEmblems(
+          presentation.showEmblems && entry.symlink, presentation.showEmblems && readOnly,
+          presentation.showEmblems && !entry.fileTags().empty()
+      );
       const std::array captionText{
+          presentation.captions.tags ? std::string(entry.fileTags()) : std::string{},
           presentation.captions.size ? fileSize(entry) : std::string{},
           presentation.captions.type ? std::string(typeLabel) : std::string{},
           presentation.captions.modified ? luciole::formatCompactDate(entry.modifiedSeconds, presentation.dateFormat)
@@ -408,7 +416,7 @@ namespace {
     Label* m_parent = nullptr;
     float m_iconSize = 48.0F;
     luciole::BrowsePresentation m_presentation;
-    std::array<Label*, 3> m_captions{};
+    std::array<Label*, 4> m_captions{};
   };
 } // namespace
 
@@ -538,13 +546,18 @@ void luciole::FileViewAdapter::bindTile(Node& tile, std::size_t index, bool, boo
       reveal(tile, id);
     }
   }
+  std::uint8_t details = 0;
+  if (m_presentation.showEmblems || (m_mode == ViewMode::Grid && m_presentation.captions.tags)) {
+    details |= EntryDetails::Tags;
+  }
   if (m_mode == ViewMode::List) {
-    std::uint8_t details = 0;
     for (const auto column : kDefaultDetailsColumnOrder) {
       if (m_columns.visible(column)) {
         details |= entryColumnDetails(column);
       }
     }
+  }
+  if (m_mode == ViewMode::List || details != 0) {
     model.requestDetails(id, details);
   }
   const auto* entry = model.entry(id);

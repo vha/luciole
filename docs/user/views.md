@@ -24,6 +24,8 @@ Your choices become defaults for new pages; existing tabs and panes keep their o
 
 Grid filenames wrap to two lines. Tiles grow vertically with the system font so filenames and enabled captions stay inside their selection and hover highlights.
 
+In local folders, **Settings → Views → Grid → Tags** shows existing tags below the name. **Show Emblems** marks tagged items with a tag icon.
+
 ## Browse in columns
 
 Selecting a folder reveals its child column; selecting another folder replaces that branch. Drag the dividers to resize columns.
@@ -36,7 +38,7 @@ The current folder is the deepest open column. The location bar and tab title sh
 
 ## Sort items
 
-List headers sort by their column. Grid uses the toolbar's **Sort** menu, and the background right-click menu also offers **Sort**. Changing the order shows its start, and selected items stay selected.
+Click a sortable List header to order items by that column. Grid uses the toolbar's **Sort** menu, and the background right-click menu also offers **Sort**. Changing the order shows its start, and selected items stay selected.
 
 Shown hidden items sort among visible ones by default. **Hidden Last**, in the **Sort** menu and Settings, puts them after the visible ones; **Folders First** then applies within each group.
 
@@ -55,6 +57,8 @@ Expanded list folders keep their children in the parent's group. Columns view an
 ## Choose list columns
 
 **Settings → List Columns** controls which columns show and their order. Extra columns include accessed and created time, owner, group, permissions, location and items. Missing metadata shows as unavailable.
+
+Enable **Tags** under **Visible Columns** to show local items' existing tags. The cell stays blank for untagged items.
 
 Folders show their recursive size in the **Size** column, computed in the background for visible rows. The cell stays blank until the calculation finishes, and `≥` marks a partial result. Network folders stay blank. **Calculate Folder Sizes** in Settings turns this off. **Folder Size Limit**, below it, sets how many items are counted per folder, here and in the preview; larger folders show a partial size. **No Limit** always gives the exact size but costs more CPU on very large folders.
 

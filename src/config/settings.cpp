@@ -442,6 +442,7 @@ namespace {
           P::ShowModifiedCaption, "show_modified_caption",
           [](S& s) -> auto& { return s.presentation.captions.modified; }
       ),
+      describe(P::ShowTagsCaption, "show_tags_caption", [](S& s) -> auto& { return s.presentation.captions.tags; }),
       describe(P::ShowEmblems, "show_emblems", [](S& s) -> auto& { return s.presentation.showEmblems; }),
       describe(P::SelectionGutters, "selection_gutters", [](S& s) -> auto& { return s.presentation.selectionGutters; }),
       describe(
@@ -513,6 +514,7 @@ namespace {
       ),
       describe(P::ShowLocationColumn, "show_location_column", [](S& s) -> auto& { return s.columns.location; }),
       describe(P::ShowItemsColumn, "show_items_column", [](S& s) -> auto& { return s.columns.items; }),
+      describe(P::ShowTagsColumn, "show_tags_column", [](S& s) -> auto& { return s.columns.tags; }),
       describe(P::ColumnOrder, "column_order", [](S& s) -> auto& { return s.columnOrder; }),
       describe(
           P::NameColumnWidth, luciole::kDetailsColumnWidthKeys[0], [](S& s) -> auto& { return s.columnWidths[0]; },
@@ -557,6 +559,10 @@ namespace {
       describe(
           P::ItemsColumnWidth, luciole::kDetailsColumnWidthKeys[10], [](S& s) -> auto& { return s.columnWidths[10]; },
           {columnWidth<10>, "expected an integer width from 64 to 2048"}
+      ),
+      describe(
+          P::TagsColumnWidth, luciole::kDetailsColumnWidthKeys[11], [](S& s) -> auto& { return s.columnWidths[11]; },
+          {columnWidth<11>, "expected an integer width from 64 to 2048"}
       ),
       describe(
           P::ThumbnailPolicy, "thumbnail_policy", [](S& s) -> auto& { return s.thumbnails.policy; },

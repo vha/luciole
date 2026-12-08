@@ -2,10 +2,13 @@
 
 #include "browser/location_presentation.h"
 #include "browser/time_format.h"
+#include "core/input/keybind_matcher.h"
+#include "cursor-shape-v1-client-protocol.h"
 #include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/image_node.h"
+#include "render/scene/input_area.h"
 #include "ui/browser/preview_layout.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -38,6 +41,28 @@ namespace {
 
 class PreviewVideoImage final : public ImageNode {
 public:
+  explicit PreviewVideoImage(std::function<void()> togglePlayback) {
+    auto input = std::make_unique<InputArea>();
+    m_input = input.get();
+    input->setParticipatesInLayout(false);
+    input->setCursorShape(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER);
+    input->setTooltip(i18n::tr("preview.video.pause"));
+    input->setFocusable(true);
+    input->setTabFocusKey("preview-video-playback");
+    input->setOnClick([togglePlayback](const InputArea::PointerData&) { togglePlayback(); });
+    input->setOnKeyDown([togglePlayback = std::move(togglePlayback)](const InputArea::KeyData& key) {
+      if (key.pressed && KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
+        togglePlayback();
+      }
+    });
+    const auto refreshFocus = [this] {
+      setBorder(resolveColorSpec(colorSpecFromRole(ColorRole::Primary)), m_input->focused() ? 2.0F : 0.0F);
+    };
+    input->setOnFocusGain(refreshFocus);
+    input->setOnFocusLoss(refreshFocus);
+    addChild(std::move(input));
+  }
+
   ~PreviewVideoImage() override {
     if (m_texture.valid()) {
       m_textures->unload(m_texture);
@@ -57,6 +82,13 @@ public:
   }
 
   bool hasFrame() const { return m_frame && m_texture.valid(); }
+  void setPaused(bool paused) {
+    if (paused != m_paused) {
+      m_paused = paused;
+      m_input->setTooltip(i18n::tr(paused ? "preview.video.play" : "preview.video.pause"));
+    }
+  }
+
   void fit(float width, float height) {
     const auto scale = std::min(width / m_frame->width, height / m_frame->height);
     const LayoutSize size{m_frame->width * scale, m_frame->height * scale};
@@ -74,6 +106,7 @@ private:
     if (m_frame && !m_texture.valid()) {
       upload();
     }
+    m_input->arrange(renderer, {0, 0, width(), height()});
   }
 
   void doInvalidateGpuResources(Renderer&) override {
@@ -103,6 +136,8 @@ private:
   }
 
   TextureManager* m_textures = nullptr;
+  InputArea* m_input = nullptr;
+  bool m_paused = false;
   TextureHandle m_texture;
   LayoutSize m_size{};
   std::shared_ptr<const luciole::VideoPreviewFrame> m_frame;
@@ -211,28 +246,12 @@ FilePreviewView::FilePreviewView(
       )
   );
   if (togglePlayback) {
-    auto video = std::make_unique<PreviewVideoImage>();
+    auto video = std::make_unique<PreviewVideoImage>(std::move(togglePlayback));
     m_videoImage = video.get();
     m_videoImage->setRadius(Style::radiusMd);
     m_videoImage->setVisible(false);
     m_videoImage->setParticipatesInLayout(false);
     m_stage->addChild(std::move(video));
-    body->content()->addChild(
-        ui::row(
-            {.out = &m_playbackControls,
-             .justify = FlexJustify::Center,
-             .visible = false,
-             .participatesInLayout = false},
-            ui::button(
-                {.out = &m_playbackButton,
-                 .text = i18n::tr("preview.video.pause"),
-                 .glyph = "player-pause",
-                 .controlHeight = Style::controlHeightSm,
-                 .variant = ButtonVariant::Ghost,
-                 .onClick = std::move(togglePlayback)}
-            )
-        )
-    );
   }
   body->content()->addChild(
       ui::label({.out = &m_name, .fontWeight = FontWeight::SemiBold, .maxLines = 3, .configure = literal})
@@ -394,8 +413,6 @@ void FilePreviewView::sync(
     }
     m_videoImage->setVisible(playingVideo);
     m_videoImage->setParticipatesInLayout(playingVideo);
-    m_playbackControls->setVisible(playingVideo);
-    m_playbackControls->setParticipatesInLayout(playingVideo);
   }
   if (m_expandPreview) {
     m_expandPreview->setVisible(page);
@@ -486,11 +503,6 @@ bool FilePreviewView::setVideoFrame(
   if (!m_videoImage) {
     return false;
   }
-  const bool geometryChanged = m_videoImage->setFrame(renderer, std::move(frame));
-  if (paused != m_paused) {
-    m_paused = paused;
-    m_playbackButton->setText(i18n::tr(paused ? "preview.video.play" : "preview.video.pause"));
-    m_playbackButton->setGlyph(paused ? "player-play" : "player-pause");
-  }
-  return geometryChanged;
+  m_videoImage->setPaused(paused);
+  return m_videoImage->setFrame(renderer, std::move(frame));
 }

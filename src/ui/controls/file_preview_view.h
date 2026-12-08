@@ -21,7 +21,7 @@ public:
       luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
       std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback = {}
   );
-  // Returns whether showing or hiding the player controls needs a layout pass.
+  // Returns whether the video frame changed size or visibility.
   bool setVideoFrame(Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
@@ -37,9 +37,6 @@ private:
 
   luciole::FileIcon* m_image;
   PreviewVideoImage* m_videoImage = nullptr;
-  Button* m_playbackButton = nullptr;
-  Flex* m_playbackControls = nullptr;
-  bool m_paused = false;
   Label *m_heading, *m_name, *m_status;
   SelectableLabel* m_text;
   FileMetadataView* m_metadata;

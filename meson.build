@@ -321,12 +321,14 @@ system_dep = declare_dependency(link_with: system_lib, include_directories: src_
   dependencies: [gio, noctalia_ui_dep],
 )
 
+mpv = dependency('mpv', version: '>=2.0', required: get_option('video_previews'))
 thumbnails_lib = static_library('luciole-thumbnails',
   files(
     'src/thumbnails/file_icon_cache.cpp',
     'src/thumbnails/installed_thumbnailers.cpp',
     'src/thumbnails/preview_highlight.cpp',
     'src/thumbnails/preview_service.cpp',
+    'src/thumbnails/preview_video.cpp',
     'src/thumbnails/preview_metadata.cpp',
     'src/thumbnails/metadata_probe.cpp',
     'src/thumbnails/metadata_parse.cpp',
@@ -339,10 +341,11 @@ thumbnails_lib = static_library('luciole-thumbnails',
     'src/thumbnails/thumbnail_worker.cpp',
   ),
   include_directories: src_inc,
-  dependencies: [model_dep, fs_dep, imaging_dep, system_dep, noctalia_ui_dep, libpng, dependency('nlohmann_json')],
+  cpp_args: ['-DLUCIOLE_HAVE_MPV=' + (mpv.found() ? '1' : '0')],
+  dependencies: [model_dep, fs_dep, imaging_dep, system_dep, noctalia_ui_dep, libpng, dependency('nlohmann_json'), mpv],
 )
 thumbnails_dep = declare_dependency(link_with: thumbnails_lib, include_directories: src_inc,
-  dependencies: [model_dep, fs_dep, imaging_dep, noctalia_ui_dep],
+  dependencies: [model_dep, fs_dep, imaging_dep, noctalia_ui_dep, mpv],
 )
 
 wayland_client = dependency('wayland-client')

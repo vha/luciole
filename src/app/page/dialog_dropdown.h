@@ -1,32 +1,40 @@
 #pragma once
 
+#include "ui/controls/context_menu.h"
 #include "ui/controls/select_popup_context.h"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 struct KeyboardEvent;
 struct PointerEvent;
 struct wl_surface;
 class PageContext;
+class ContextMenuPopup;
 class RenderContext;
 class SelectDropdownPopup;
 class WaylandConnection;
 
-// Select dropdowns of the open dialog: a child popup of the dialog surface. Dialog roots opt in with
-// setPopupContext(&page.dialogDropdown()); BrowserPage routes the dropdown's input and closes it with the dialog.
+// Hosts the open dialog's child popup. BrowserPage routes input and closes the child with its parent dialog.
 class DialogDropdown final : public SelectPopupContext {
 public:
   DialogDropdown(PageContext& page, WaylandConnection& connection, RenderContext& renderer);
   ~DialogDropdown() override;
 
-  // Feeds the open dropdown. False when no dropdown is open.
+  // Routes keyboard input while a child popup is open.
   bool key(const KeyboardEvent& event);
-  // Feeds the open dropdown; a press elsewhere only closes it. False when the event is not the dropdown's.
+  // Routes pointer input. A press outside dismisses the child popup.
   bool pointer(const PointerEvent& event);
-  // True when `surface` is the open dropdown's popup.
   bool owns(const wl_surface* surface) const;
-  // Dialog close: drops the dropdown before its parent popup, and the callbacks of the closed dialog.
+  // Drops the child popup and expires callbacks before the parent dialog closes.
   void reset();
+  void closeChild();
+  void openContextMenu(
+      std::vector<ContextMenuControlEntry> entries, std::function<void(int)> activate, float x, float y,
+      std::uint32_t serial
+  );
 
   void openSelectDropdown(const DropdownRequest& request, DropdownCallbacks callbacks) override;
   void closeSelectDropdown() override;
@@ -37,6 +45,7 @@ private:
   WaylandConnection& m_connection;
   RenderContext& m_renderer;
   std::unique_ptr<SelectDropdownPopup> m_dropdown;
+  std::unique_ptr<ContextMenuPopup> m_contextMenu;
   // Lives until the dialog that opened the dropdown closes; dropdown callbacks check it.
   std::shared_ptr<int> m_dialogLifetime;
 };

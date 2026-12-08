@@ -1505,6 +1505,13 @@
       "source-changed": "This item changed",
       "status": "Status",
       "target": "Target"
+    },
+    "video": {
+      "autoplay": "Autoplay",
+      "loop": "Loop",
+      "pause": "Pause",
+      "play": "Play",
+      "sound": "Sound"
     }
   },
   "properties": {
@@ -2285,6 +2292,11 @@
       "label": "When Typing",
       "search": "Search Subfolders",
       "select": "Select Names"
+    },
+    "video-preview": {
+      "autoplay": "Autoplay Video Previews",
+      "loop": "Loop Video Previews",
+      "sound": "Video Preview Sound"
     },
     "view-mode": {
       "columns": "Columns",

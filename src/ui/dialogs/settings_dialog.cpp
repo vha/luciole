@@ -1,6 +1,7 @@
 #include "ui/dialogs/settings_dialog.h"
 
 #include "i18n/i18n.h"
+#include "thumbnails/preview_video.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/card_style.h"
@@ -335,6 +336,11 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
   );
   card(i18n::tr("settings.card.preview"));
   addBool(P::ShowPreview, i18n::tr("settings.show-preview.label"), i18n::tr("settings.show-preview.hint"));
+  if (luciole::PreviewVideo::available()) {
+    addBool(P::VideoPreviewAutoplay, i18n::tr("settings.video-preview.autoplay"));
+    addBool(P::VideoPreviewLoop, i18n::tr("settings.video-preview.loop"));
+    addBool(P::VideoPreviewSound, i18n::tr("settings.video-preview.sound"));
+  }
   addNumber(
       P::PreviewWidth, i18n::tr("settings.preview-width.label"), widths(208, 800), "px",
       i18n::tr("settings.preview-width.hint")

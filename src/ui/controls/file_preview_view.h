@@ -2,6 +2,7 @@
 
 #include "model/directory_options.h"
 #include "thumbnails/preview_service.h"
+#include "thumbnails/preview_video.h"
 #include "ui/browser/file_icon.h"
 #include "ui/controls/flex.h"
 #include "ui/signal.h"
@@ -11,14 +12,19 @@ class Button;
 class ScrollView;
 class FileMetadataView;
 class SelectableLabel;
+class PreviewVideoImage;
 class FilePreviewView final : public Flex {
 public:
+  using VideoMenuCallback = std::function<void(float, float, std::uint32_t)>;
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
   FilePreviewView(
       luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-      std::function<void()> openWith, std::function<void()> toggleExpanded
+      std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback = {},
+      VideoMenuCallback videoMenu = {}
   );
+  // Returns whether the video frame changed size or visibility.
+  bool setVideoFrame(Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false
@@ -32,6 +38,7 @@ private:
   void updateTextHighlights();
 
   luciole::FileIcon* m_image;
+  PreviewVideoImage* m_videoImage = nullptr;
   Label *m_heading, *m_name, *m_status;
   SelectableLabel* m_text;
   FileMetadataView* m_metadata;

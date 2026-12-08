@@ -2,9 +2,11 @@
 
 #include "app/page/active_popup.h"
 #include "app/page/application_chooser_controller.h"
+#include "app/page/dialog_dropdown.h"
 #include "app/page/page_context.h"
 #include "browser/browser_controller.h"
 #include "config/settings.h"
+#include "config/view_preference_writer.h"
 #include "core/deferred_call.h"
 #include "fs/file_metadata.h"
 #include "i18n/i18n.h"
@@ -20,21 +22,26 @@
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using Action = luciole::BrowserAction;
 
 PreviewController::PreviewController(
     PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
-    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
+    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
+    luciole::ViewPreferenceWriter& preferences
 )
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
-      m_applications(applications) {}
+      m_applications(applications), m_preferences(preferences) {
+  m_video.setChangedCallback([this] { videoChanged(); });
+}
 
 void PreviewController::sync() {
   auto* surface = m_page.popupSurface();
   const bool quick = m_quickPreview && surface;
   if ((!m_bounds && !quick) || !m_page.active() || m_page.overlay() || m_page.thumbnailsPaused()) {
+    m_video.clear();
     m_preview.clear();
     return;
   }
@@ -45,9 +52,11 @@ void PreviewController::sync() {
   const auto file = item && item->recentTarget() ? std::optional(item->atRecentTarget()) : std::nullopt;
   const auto* entry = file ? &*file : item;
   if (entry && (entry->metadataPending || entry->metadataFailed)) {
+    m_video.clear();
     m_preview.clear();
     return;
   }
+  m_video.show(entry, m_page.settings().videoPreview);
   const auto prepared = entry ? m_thumbnails.prepared(*entry) : nullptr;
   const auto& current = m_preview.snapshot();
   const auto image = entry
@@ -92,6 +101,19 @@ void PreviewController::openPreviewed(bool with) {
 }
 
 std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
+  std::function<void()> togglePlayback;
+  FilePreviewView::VideoMenuCallback videoMenu;
+  if (luciole::PreviewVideo::available()) {
+    togglePlayback = [this] { m_video.togglePause(); };
+    videoMenu = [this, quick](float x, float y, std::uint32_t serial) {
+      const std::weak_ptr<int> lifetime = m_lifetime;
+      DeferredCall::callLater([this, lifetime, quick, x, y, serial] {
+        if (!lifetime.expired()) {
+          showVideoMenu(quick, x, y, serial);
+        }
+      });
+    };
+  }
   return std::make_unique<FilePreviewView>(
       m_icons, quick,
       [this, quick] {
@@ -101,8 +123,58 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           m_page.dispatchAction(Action::ShowPreview);
         }
       },
-      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); }
+      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); },
+      std::move(togglePlayback), std::move(videoMenu)
   );
+}
+
+void PreviewController::showVideoMenu(bool quick, float x, float y, std::uint32_t serial) {
+  if (!m_page.active() || !m_video.frame() || (quick ? !m_quickPreview : m_page.popupSurface() != nullptr)) {
+    return;
+  }
+  using P = luciole::BrowserPreference;
+  static constexpr std::array toggles{
+      std::pair{"preview.video.autoplay", P::VideoPreviewAutoplay},
+      std::pair{"preview.video.loop", P::VideoPreviewLoop}, std::pair{"preview.video.sound", P::VideoPreviewSound}
+  };
+  std::vector<ContextMenuControlEntry> entries;
+  for (std::size_t i = 0; i < toggles.size(); ++i) {
+    const auto& [label, preference] = toggles[i];
+    entries.push_back(
+        {.id = static_cast<int>(i),
+         .label = i18n::tr(label),
+         .checkmark = true,
+         .toggleState = luciole::preferenceValue(m_page.settings(), preference) ? 1 : 0}
+    );
+  }
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  const auto activate = [this, lifetime](int id) {
+    if (!lifetime.expired()) {
+      const auto preference = toggles[static_cast<std::size_t>(id)].second;
+      m_preferences.submit({{preference, !luciole::preferenceValue(m_page.settings(), preference)}});
+    }
+  };
+  if (quick) {
+    m_page.dialogDropdown().openContextMenu(std::move(entries), activate, x, y, serial);
+  } else {
+    m_page.showContextMenu(std::move(entries), activate, {x, y, 1, 1});
+  }
+}
+
+void PreviewController::videoChanged() {
+  Surface* surface = &m_page.surface();
+  auto* view = m_view;
+  if (m_quickPreview) {
+    surface = m_page.popupSurface();
+    view = m_quickPreview;
+  }
+  if (view
+      && surface
+      && view->visible()
+      && m_renderer.makeCurrent(surface->renderTarget())
+      && view->setVideoFrame(surface->renderTarget().renderer(), m_video.frame(), m_video.paused())) {
+    surface->requestLayout();
+  }
 }
 
 bool PreviewController::quickPreviewExpanded() const {
@@ -213,6 +285,9 @@ void PreviewController::layoutPane(bool show) {
     const auto& snapshot = m_preview.snapshot();
     m_view->setVisible(true);
     m_view->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_page.settings().backgroundOpacity)));
+    m_view->setVideoFrame(
+        surface.renderTarget().renderer(), m_quickPreview ? nullptr : m_video.frame(), m_video.paused()
+    );
     m_view->sync(
         snapshot, m_bounds->width, m_bounds->height,
         snapshot.entry ? m_page.browser().model().typeLabel(snapshot.entry->id) : "",
@@ -225,16 +300,22 @@ void PreviewController::layoutPane(bool show) {
     m_view->arrange(surface.renderTarget().renderer(), *m_bounds);
   } else if (m_view) {
     m_view->setVisible(false);
+    m_view->setVideoFrame(surface.renderTarget().renderer(), {}, false);
     m_view->clear(surface.renderTarget().renderer());
+  }
+  if (!show && !m_quickPreview) {
+    m_video.clear();
   }
 }
 
 void PreviewController::hidePane() {
+  m_video.clear();
   m_preview.clear();
   if (m_view) {
     m_view->setVisible(false);
   }
   if (m_view && m_renderer.makeCurrent(m_page.surface().renderTarget())) {
+    m_view->setVideoFrame(m_page.surface().renderTarget().renderer(), {}, false);
     m_view->clear(m_page.surface().renderTarget().renderer());
   }
 }
@@ -249,6 +330,7 @@ void PreviewController::layoutQuickPreview() {
   root->setMinHeight(height);
   root->setMaxHeight(height);
   const auto& snapshot = m_preview.snapshot();
+  m_quickPreview->setVideoFrame(m_page.popupSurface()->renderTarget().renderer(), m_video.frame(), m_video.paused());
   m_quickPreview->sync(
       snapshot, width, height, snapshot.entry ? m_page.browser().model().typeLabel(snapshot.entry->id) : "",
       m_page.settings().presentation.timeFormat, quickPreviewExpanded()

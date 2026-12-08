@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/scene/node.h"
+#include "thumbnails/preview_video.h"
 
 #include <memory>
 #include <optional>
@@ -10,6 +11,7 @@ namespace luciole {
   class FileIconCache;
   class PreviewService;
   class ThumbnailService;
+  class ViewPreferenceWriter;
 } // namespace luciole
 
 struct KeyboardEvent;
@@ -23,7 +25,8 @@ class PreviewController {
 public:
   PreviewController(
       PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
-      luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
+      luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
+      luciole::ViewPreferenceWriter& preferences
   );
 
   // Asks the preview service for the selected item at the size the pane or popup shows it.
@@ -48,6 +51,8 @@ public:
 private:
   void openPreviewed(bool with);
   void toggleQuickPreviewExpanded();
+  void videoChanged();
+  void showVideoMenu(bool quick, float x, float y, std::uint32_t serial);
   std::unique_ptr<FilePreviewView> makeView(bool quick);
   // The quick preview's content size within the window.
   std::pair<float, float> quickPreviewSize() const;
@@ -58,6 +63,8 @@ private:
   luciole::FileIconCache& m_icons;
   RenderContext& m_renderer;
   ApplicationChooserController& m_applications;
+  luciole::ViewPreferenceWriter& m_preferences;
+  luciole::PreviewVideo m_video;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
   bool m_expandQuickPreview = false;

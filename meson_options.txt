@@ -2,3 +2,4 @@ option('tests', type: 'feature', value: 'auto', description: 'Build tests (auto:
 option('native_optimizations', type: 'boolean', value: false, description: 'Optimize for the build machine CPU')
 option('build_revision', type: 'string', value: 'unknown', description: 'Build revision (unknown: git describe of the checkout)')
 option('benchmarks', type: 'boolean', value: false, description: 'Build the headless benchmark drivers in tools/bench')
+option('video_previews', type: 'feature', value: 'auto', description: 'Play videos in the preview pane with libmpv')

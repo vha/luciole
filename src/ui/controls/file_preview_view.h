@@ -15,11 +15,13 @@ class SelectableLabel;
 class PreviewVideoImage;
 class FilePreviewView final : public Flex {
 public:
+  using VideoMenuCallback = std::function<void(float, float, std::uint32_t)>;
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
   FilePreviewView(
       luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-      std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback = {}
+      std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback = {},
+      VideoMenuCallback videoMenu = {}
   );
   // Returns whether the video frame changed size or visibility.
   bool setVideoFrame(Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused);

@@ -493,7 +493,9 @@ private:
   AboutController m_aboutController{*this, m_launcher};
   ShortcutsController m_shortcutsController{*this};
   ApplicationChooserController m_applicationChooser{*this, m_launcher, m_icons};
-  PreviewController m_previewController{*this, m_preview, m_thumbnails, m_icons, m_renderer, m_applicationChooser};
+  PreviewController m_previewController{*this,        m_preview,  m_thumbnails,
+                                        m_icons,      m_renderer, m_applicationChooser,
+                                        m_preferences};
   DetailsHeaderController m_detailsHeader{*this, m_preferences, m_listAdapter, m_gridAdapter, m_menuController};
   LocationBarController m_locationBar{*this, m_connection, m_fileKeys, m_menuController};
   SidebarController m_sidebar{*this,        m_pins,           m_drives,           m_preferences,

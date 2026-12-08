@@ -24,7 +24,7 @@ Images, video stills or embedded video covers, the first PDF page and embedded a
 
 ## Play video previews
 
-Local videos play inside the side preview or Quick Preview when Luciole is built with libmpv. Playback starts automatically, loops, and starts with sound off by default. Change these options under **Settings → Appearance → Preview**. Click the video to play or pause it. Unsupported videos and builds without libmpv show a still preview when available.
+Local videos play inside the side preview or Quick Preview when Luciole is built with libmpv. Playback starts automatically, loops, and starts with sound off by default. Click the video to play or pause it. Right-click it to change **Autoplay**, **Loop**, or **Sound** for all video previews. The same options are under **Settings → Appearance → Preview**. Unsupported videos and builds without libmpv show a still preview when available.
 
 ## Use custom thumbnailers
 

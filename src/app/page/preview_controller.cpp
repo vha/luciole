@@ -2,9 +2,11 @@
 
 #include "app/page/active_popup.h"
 #include "app/page/application_chooser_controller.h"
+#include "app/page/dialog_dropdown.h"
 #include "app/page/page_context.h"
 #include "browser/browser_controller.h"
 #include "config/settings.h"
+#include "config/view_preference_writer.h"
 #include "core/deferred_call.h"
 #include "fs/file_metadata.h"
 #include "i18n/i18n.h"
@@ -20,16 +22,18 @@
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using Action = luciole::BrowserAction;
 
 PreviewController::PreviewController(
     PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
-    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
+    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
+    luciole::ViewPreferenceWriter& preferences
 )
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
-      m_applications(applications) {
+      m_applications(applications), m_preferences(preferences) {
   m_video.setChangedCallback([this] { videoChanged(); });
 }
 
@@ -98,8 +102,17 @@ void PreviewController::openPreviewed(bool with) {
 
 std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
   std::function<void()> togglePlayback;
+  FilePreviewView::VideoMenuCallback videoMenu;
   if (luciole::PreviewVideo::available()) {
     togglePlayback = [this] { m_video.togglePause(); };
+    videoMenu = [this, quick](float x, float y, std::uint32_t serial) {
+      const std::weak_ptr<int> lifetime = m_lifetime;
+      DeferredCall::callLater([this, lifetime, quick, x, y, serial] {
+        if (!lifetime.expired()) {
+          showVideoMenu(quick, x, y, serial);
+        }
+      });
+    };
   }
   return std::make_unique<FilePreviewView>(
       m_icons, quick,
@@ -111,8 +124,41 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
         }
       },
       [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); },
-      std::move(togglePlayback)
+      std::move(togglePlayback), std::move(videoMenu)
   );
+}
+
+void PreviewController::showVideoMenu(bool quick, float x, float y, std::uint32_t serial) {
+  if (!m_page.active() || !m_video.frame() || (quick ? !m_quickPreview : m_page.popupSurface() != nullptr)) {
+    return;
+  }
+  using P = luciole::BrowserPreference;
+  static constexpr std::array toggles{
+      std::pair{"preview.video.autoplay", P::VideoPreviewAutoplay},
+      std::pair{"preview.video.loop", P::VideoPreviewLoop}, std::pair{"preview.video.sound", P::VideoPreviewSound}
+  };
+  std::vector<ContextMenuControlEntry> entries;
+  for (std::size_t i = 0; i < toggles.size(); ++i) {
+    const auto& [label, preference] = toggles[i];
+    entries.push_back(
+        {.id = static_cast<int>(i),
+         .label = i18n::tr(label),
+         .checkmark = true,
+         .toggleState = luciole::preferenceValue(m_page.settings(), preference) ? 1 : 0}
+    );
+  }
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  const auto activate = [this, lifetime](int id) {
+    if (!lifetime.expired()) {
+      const auto preference = toggles[static_cast<std::size_t>(id)].second;
+      m_preferences.submit({{preference, !luciole::preferenceValue(m_page.settings(), preference)}});
+    }
+  };
+  if (quick) {
+    m_page.dialogDropdown().openContextMenu(std::move(entries), activate, x, y, serial);
+  } else {
+    m_page.showContextMenu(std::move(entries), activate, {x, y, 1, 1});
+  }
 }
 
 void PreviewController::videoChanged() {

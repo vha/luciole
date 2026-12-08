@@ -41,7 +41,7 @@ namespace {
 
 class PreviewVideoImage final : public ImageNode {
 public:
-  explicit PreviewVideoImage(std::function<void()> togglePlayback) {
+  PreviewVideoImage(std::function<void()> togglePlayback, FilePreviewView::VideoMenuCallback videoMenu) {
     auto input = std::make_unique<InputArea>();
     m_input = input.get();
     input->setParticipatesInLayout(false);
@@ -49,7 +49,16 @@ public:
     input->setTooltip(i18n::tr("preview.video.pause"));
     input->setFocusable(true);
     input->setTabFocusKey("preview-video-playback");
-    input->setOnClick([togglePlayback](const InputArea::PointerData&) { togglePlayback(); });
+    if (videoMenu) {
+      input->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+    }
+    input->setOnClick([togglePlayback, videoMenu = std::move(videoMenu)](const InputArea::PointerData& pointer) {
+      if (pointer.button == BTN_LEFT) {
+        togglePlayback();
+      } else if (videoMenu) {
+        videoMenu(pointer.sceneX, pointer.sceneY, pointer.serial);
+      }
+    });
     input->setOnKeyDown([togglePlayback = std::move(togglePlayback)](const InputArea::KeyData& key) {
       if (key.pressed && KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
         togglePlayback();
@@ -145,7 +154,8 @@ private:
 
 FilePreviewView::FilePreviewView(
     luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-    std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback
+    std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback,
+    VideoMenuCallback videoMenu
 )
     : m_quick(quick) {
   setDirection(FlexDirection::Vertical);
@@ -246,7 +256,7 @@ FilePreviewView::FilePreviewView(
       )
   );
   if (togglePlayback) {
-    auto video = std::make_unique<PreviewVideoImage>(std::move(togglePlayback));
+    auto video = std::make_unique<PreviewVideoImage>(std::move(togglePlayback), std::move(videoMenu));
     m_videoImage = video.get();
     m_videoImage->setRadius(Style::radiusMd);
     m_videoImage->setVisible(false);

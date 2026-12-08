@@ -1273,10 +1273,10 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
     if (m_propertiesController.resultsKey(event)) {
       return;
     }
-    if (m_previewController.quickPreviewKey(event)) {
+    if (m_dialogDropdown.key(event)) {
       return;
     }
-    if (m_dialogDropdown.key(event)) {
+    if (m_previewController.quickPreviewKey(event)) {
       return;
     }
     if (m_folderIconController.escapeKey(event)) {
@@ -3641,9 +3641,9 @@ float BrowserPage::dialogWidth(DialogWidth width) const {
 popup_chrome::Geometry BrowserPage::dialogGeometry(Flex& content) {
   auto& renderer = (m_popupSurface ? m_popupSurface->renderTarget() : m_surface->renderTarget()).renderer();
   const float width = dialogWidth(m_previewController.quickPreviewExpanded() ? DialogWidth::Large : *m_dialogTier);
-  // A width change moves an open dropdown's anchor.
+  // A width change moves the child popup's anchor.
   if (width != content.width()) {
-    m_dialogDropdown.closeSelectDropdown();
+    m_dialogDropdown.closeChild();
   }
   m_settingsController.layoutDialog(width);
   m_propertiesController.layoutDialog(width);

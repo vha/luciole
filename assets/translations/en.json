@@ -1507,8 +1507,11 @@
       "target": "Target"
     },
     "video": {
+      "autoplay": "Autoplay",
+      "loop": "Loop",
       "pause": "Pause",
-      "play": "Play"
+      "play": "Play",
+      "sound": "Sound"
     }
   },
   "properties": {

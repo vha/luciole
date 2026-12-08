@@ -4,6 +4,8 @@
 #include "browser/time_format.h"
 #include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
+#include "render/core/texture_manager.h"
+#include "render/scene/image_node.h"
 #include "ui/browser/preview_layout.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -34,9 +36,81 @@ namespace {
   }
 } // namespace
 
+class PreviewVideoImage final : public ImageNode {
+public:
+  ~PreviewVideoImage() override {
+    if (m_texture.valid()) {
+      m_textures->unload(m_texture);
+    }
+  }
+
+  bool setFrame(Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame) {
+    if (frame == m_frame && (!frame || m_texture.valid())) {
+      return false;
+    }
+    const bool shown = hasFrame();
+    const bool sizeChanged = frame && m_frame && (frame->width != m_frame->width || frame->height != m_frame->height);
+    m_textures = &renderer.textureManager();
+    m_frame = std::move(frame);
+    upload();
+    return shown != hasFrame() || (hasFrame() && sizeChanged);
+  }
+
+  bool hasFrame() const { return m_frame && m_texture.valid(); }
+  void fit(float width, float height) {
+    const auto scale = std::min(width / m_frame->width, height / m_frame->height);
+    const LayoutSize size{m_frame->width * scale, m_frame->height * scale};
+    if (size.width != m_size.width || size.height != m_size.height) {
+      m_size = size;
+      markLayoutDirty();
+    }
+  }
+
+private:
+  LayoutSize doMeasure(Renderer&, const LayoutConstraints&) override { return m_size; }
+
+  void doLayout(Renderer& renderer) override {
+    m_textures = &renderer.textureManager();
+    if (m_frame && !m_texture.valid()) {
+      upload();
+    }
+  }
+
+  void doInvalidateGpuResources(Renderer&) override {
+    m_texture = {};
+    setTextureId({});
+    markLayoutDirty();
+  }
+
+  void upload() {
+    if (!m_frame) {
+      m_textures->unload(m_texture);
+      setTextureId({});
+      return;
+    }
+    if (!m_texture.valid()
+        || m_texture.width != m_frame->width
+        || m_texture.height != m_frame->height
+        || !m_textures->updateSubImage(
+            m_texture, m_frame->pixels.data(), 0, 0, m_frame->width, m_frame->height, TextureDataFormat::Rgba
+        )) {
+      (void)m_textures->replace(
+          m_texture, m_frame->pixels.data(), m_frame->width, m_frame->height, TextureDataFormat::Rgba
+      );
+    }
+    setTextureId(m_texture.id);
+    markPaintDirty();
+  }
+
+  TextureManager* m_textures = nullptr;
+  TextureHandle m_texture;
+  LayoutSize m_size{};
+  std::shared_ptr<const luciole::VideoPreviewFrame> m_frame;
+};
+
 FilePreviewView::FilePreviewView(
     luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-    std::function<void()> openWith, std::function<void()> toggleExpanded
+    std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> togglePlayback
 )
     : m_quick(quick) {
   setDirection(FlexDirection::Vertical);
@@ -136,6 +210,30 @@ FilePreviewView::FilePreviewView(
           std::move(page)
       )
   );
+  if (togglePlayback) {
+    auto video = std::make_unique<PreviewVideoImage>();
+    m_videoImage = video.get();
+    m_videoImage->setRadius(Style::radiusMd);
+    m_videoImage->setVisible(false);
+    m_videoImage->setParticipatesInLayout(false);
+    m_stage->addChild(std::move(video));
+    body->content()->addChild(
+        ui::row(
+            {.out = &m_playbackControls,
+             .justify = FlexJustify::Center,
+             .visible = false,
+             .participatesInLayout = false},
+            ui::button(
+                {.out = &m_playbackButton,
+                 .text = i18n::tr("preview.video.pause"),
+                 .glyph = "player-pause",
+                 .controlHeight = Style::controlHeightSm,
+                 .variant = ButtonVariant::Ghost,
+                 .onClick = std::move(togglePlayback)}
+            )
+        )
+    );
+  }
   body->content()->addChild(
       ui::label({.out = &m_name, .fontWeight = FontWeight::SemiBold, .maxLines = 3, .configure = literal})
   );
@@ -289,6 +387,16 @@ void FilePreviewView::sync(
     m_image->setPreparedImage(nullptr);
   }
   const bool page = !pixels && !snapshot.text.empty();
+  const bool playingVideo = entry && m_videoImage && m_videoImage->hasFrame();
+  if (m_videoImage) {
+    if (playingVideo) {
+      m_videoImage->fit(stage.width, stage.height);
+    }
+    m_videoImage->setVisible(playingVideo);
+    m_videoImage->setParticipatesInLayout(playingVideo);
+    m_playbackControls->setVisible(playingVideo);
+    m_playbackControls->setParticipatesInLayout(playingVideo);
+  }
   if (m_expandPreview) {
     m_expandPreview->setVisible(page);
     m_expandPreview->setParticipatesInLayout(page);
@@ -302,8 +410,8 @@ void FilePreviewView::sync(
   }
   m_stage->setVisible(entry.has_value());
   m_stage->setParticipatesInLayout(entry.has_value());
-  m_image->setVisible(!page);
-  m_image->setParticipatesInLayout(!page);
+  m_image->setVisible(!page && !playingVideo);
+  m_image->setParticipatesInLayout(!page && !playingVideo);
   m_page->setVisible(page);
   m_page->setParticipatesInLayout(page);
   m_details->setVisible(entry.has_value());
@@ -371,3 +479,18 @@ void FilePreviewView::updateTextHighlights() {
 
 bool FilePreviewView::showsImage() const { return m_stage->visible() && m_image->visible(); }
 void FilePreviewView::clear(Renderer& renderer) { m_image->releaseFile(renderer); }
+
+bool FilePreviewView::setVideoFrame(
+    Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused
+) {
+  if (!m_videoImage) {
+    return false;
+  }
+  const bool geometryChanged = m_videoImage->setFrame(renderer, std::move(frame));
+  if (paused != m_paused) {
+    m_paused = paused;
+    m_playbackButton->setText(i18n::tr(paused ? "preview.video.play" : "preview.video.pause"));
+    m_playbackButton->setGlyph(paused ? "player-play" : "player-pause");
+  }
+  return geometryChanged;
+}

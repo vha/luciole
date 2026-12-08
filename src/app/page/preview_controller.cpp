@@ -29,12 +29,15 @@ PreviewController::PreviewController(
     luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
 )
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
-      m_applications(applications) {}
+      m_applications(applications) {
+  m_video.setChangedCallback([this] { videoChanged(); });
+}
 
 void PreviewController::sync() {
   auto* surface = m_page.popupSurface();
   const bool quick = m_quickPreview && surface;
   if ((!m_bounds && !quick) || !m_page.active() || m_page.overlay() || m_page.thumbnailsPaused()) {
+    m_video.clear();
     m_preview.clear();
     return;
   }
@@ -45,9 +48,11 @@ void PreviewController::sync() {
   const auto file = item && item->recentTarget() ? std::optional(item->atRecentTarget()) : std::nullopt;
   const auto* entry = file ? &*file : item;
   if (entry && (entry->metadataPending || entry->metadataFailed)) {
+    m_video.clear();
     m_preview.clear();
     return;
   }
+  m_video.show(entry, m_page.settings().videoPreview);
   const auto prepared = entry ? m_thumbnails.prepared(*entry) : nullptr;
   const auto& current = m_preview.snapshot();
   const auto image = entry
@@ -92,6 +97,10 @@ void PreviewController::openPreviewed(bool with) {
 }
 
 std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
+  std::function<void()> togglePlayback;
+  if (luciole::PreviewVideo::available()) {
+    togglePlayback = [this] { m_video.togglePause(); };
+  }
   return std::make_unique<FilePreviewView>(
       m_icons, quick,
       [this, quick] {
@@ -101,8 +110,25 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           m_page.dispatchAction(Action::ShowPreview);
         }
       },
-      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); }
+      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); },
+      std::move(togglePlayback)
   );
+}
+
+void PreviewController::videoChanged() {
+  Surface* surface = &m_page.surface();
+  auto* view = m_view;
+  if (m_quickPreview) {
+    surface = m_page.popupSurface();
+    view = m_quickPreview;
+  }
+  if (view
+      && surface
+      && view->visible()
+      && m_renderer.makeCurrent(surface->renderTarget())
+      && view->setVideoFrame(surface->renderTarget().renderer(), m_video.frame(), m_video.paused())) {
+    surface->requestLayout();
+  }
 }
 
 bool PreviewController::quickPreviewExpanded() const {
@@ -213,6 +239,9 @@ void PreviewController::layoutPane(bool show) {
     const auto& snapshot = m_preview.snapshot();
     m_view->setVisible(true);
     m_view->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_page.settings().backgroundOpacity)));
+    m_view->setVideoFrame(
+        surface.renderTarget().renderer(), m_quickPreview ? nullptr : m_video.frame(), m_video.paused()
+    );
     m_view->sync(
         snapshot, m_bounds->width, m_bounds->height,
         snapshot.entry ? m_page.browser().model().typeLabel(snapshot.entry->id) : "",
@@ -225,16 +254,22 @@ void PreviewController::layoutPane(bool show) {
     m_view->arrange(surface.renderTarget().renderer(), *m_bounds);
   } else if (m_view) {
     m_view->setVisible(false);
+    m_view->setVideoFrame(surface.renderTarget().renderer(), {}, false);
     m_view->clear(surface.renderTarget().renderer());
+  }
+  if (!show && !m_quickPreview) {
+    m_video.clear();
   }
 }
 
 void PreviewController::hidePane() {
+  m_video.clear();
   m_preview.clear();
   if (m_view) {
     m_view->setVisible(false);
   }
   if (m_view && m_renderer.makeCurrent(m_page.surface().renderTarget())) {
+    m_view->setVideoFrame(m_page.surface().renderTarget().renderer(), {}, false);
     m_view->clear(m_page.surface().renderTarget().renderer());
   }
 }
@@ -249,6 +284,7 @@ void PreviewController::layoutQuickPreview() {
   root->setMinHeight(height);
   root->setMaxHeight(height);
   const auto& snapshot = m_preview.snapshot();
+  m_quickPreview->setVideoFrame(m_page.popupSurface()->renderTarget().renderer(), m_video.frame(), m_video.paused());
   m_quickPreview->sync(
       snapshot, width, height, snapshot.entry ? m_page.browser().model().typeLabel(snapshot.entry->id) : "",
       m_page.settings().presentation.timeFormat, quickPreviewExpanded()

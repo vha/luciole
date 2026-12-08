@@ -20,7 +20,11 @@ In the quick preview, `Left` and `Right` step one item. `Up` and `Down` step one
 
 For text files, use **Expand text preview** in the header to give the text more room. Use the same button to collapse it.
 
-Images, video stills or embedded video covers, the first PDF page and embedded audio artwork depend on available decoders and helpers. Video previews are still images, not playback. See [optional features](installation.md#optional-features).
+Images, video stills or embedded video covers, the first PDF page and embedded audio artwork depend on available decoders and helpers. See [optional features](installation.md#optional-features).
+
+## Play video previews
+
+Local videos play inside the side preview or Quick Preview when Luciole is built with libmpv. Playback starts automatically, loops, and starts with sound off by default. Change these options under **Settings → Appearance → Preview**. Use **Play** or **Pause** below the video to control the current clip. Unsupported videos and builds without libmpv show a still preview when available.
 
 ## Use custom thumbnailers
 

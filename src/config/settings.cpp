@@ -469,6 +469,11 @@ namespace {
            "expected 0 or 10000, 100000, 1000000, 2000000, or 10000000"}
       ),
       describe(P::ShowPreview, "show_preview", [](S& s) -> auto& { return s.showPreview; }),
+      describe(
+          P::VideoPreviewAutoplay, "video_preview_autoplay", [](S& s) -> auto& { return s.videoPreview.autoplay; }
+      ),
+      describe(P::VideoPreviewLoop, "video_preview_loop", [](S& s) -> auto& { return s.videoPreview.loop; }),
+      describe(P::VideoPreviewSound, "video_preview_sound", [](S& s) -> auto& { return s.videoPreview.sound; }),
       describe(P::ChooserShowPreview, "chooser_show_preview", [](S& s) -> auto& { return s.chooserShowPreview; }),
       describe(
           P::ChooserStartFolder, "chooser_start_folder", [](S& s) -> auto& { return s.chooserStartFolder; },

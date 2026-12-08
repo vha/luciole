@@ -2,6 +2,7 @@
 #include "fs/gio_interop.h"
 #include "test_check.h"
 #include "thumbnails/preview_service.h"
+#include "thumbnails/preview_video.h"
 #include "thumbnails/thumbnail_worker.h"
 #include "ui/browser/preview_layout.h"
 
@@ -11,19 +12,20 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <limits>
 #include <print>
+#include <source_location>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <thread>
 #include <tuple>
 
 namespace {
-  void wait(auto predicate) {
+  void wait(auto predicate, std::source_location location = std::source_location::current()) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!predicate()) {
       while (g_main_context_iteration(nullptr, false)) {
       }
       if (std::chrono::steady_clock::now() >= deadline) {
-        throw std::runtime_error("preview timed out");
+        throw std::runtime_error("preview timed out at line " + std::to_string(location.line()));
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -51,6 +53,56 @@ namespace {
   }
   void write(const std::filesystem::path& path, const std::string& text) {
     std::ofstream(path, std::ios::binary) << text;
+  }
+  void videoChecks(const std::filesystem::path& root) {
+    using namespace std::chrono_literals;
+    const luciole::GString ffmpeg(g_find_program_in_path("ffmpeg"));
+    if (!luciole::PreviewVideo::available() || !ffmpeg) {
+      return;
+    }
+    const auto path = root / "clip.mp4";
+    const luciole::GioPtr<GSubprocess> generator(g_subprocess_new(
+        G_SUBPROCESS_FLAGS_NONE, nullptr, ffmpeg.get(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=10",
+        "-t", "0.6", "-c:v", "mpeg4", path.c_str(), nullptr
+    ));
+    TEST_CHECK(generator && g_subprocess_wait_check(generator.get(), nullptr, nullptr));
+    const auto clip = entry(path, "video/mp4");
+    luciole::PreviewVideo video;
+    video.show(&clip, {.autoplay = false, .loop = false});
+    wait([&] { return video.frame() != nullptr; });
+    const auto first = video.frame();
+    TEST_CHECK(video.paused() && first->width == 96 && first->height == 64 && first->pixels[3] == 255);
+    const auto hold = std::chrono::steady_clock::now() + 200ms;
+    wait([&] { return std::chrono::steady_clock::now() >= hold; });
+    TEST_CHECK(video.frame()->pixels == first->pixels);
+    video.togglePause();
+    TEST_CHECK(!video.paused());
+    wait([&] { return video.frame() && video.frame()->pixels != first->pixels; });
+    wait([&] { return video.paused(); });
+    const auto last = video.frame();
+    TEST_CHECK(last);
+    video.togglePause();
+    wait([&] { return video.frame() && video.frame()->pixels != last->pixels; });
+    video.clear();
+
+    std::size_t changed = 0;
+    std::shared_ptr<const luciole::VideoPreviewFrame> previous;
+    video.setChangedCallback([&] {
+      const auto frame = video.frame();
+      if (frame && (!previous || frame->pixels != previous->pixels)) {
+        ++changed;
+      }
+      previous = frame;
+    });
+    video.show(&clip, {});
+    wait([&] { return changed > 6; });
+    TEST_CHECK(!video.paused());
+    const auto text = entry(root / "other.txt");
+    video.show(&text, {});
+    const auto cleared = std::chrono::steady_clock::now() + 100ms;
+    wait([&] { return std::chrono::steady_clock::now() >= cleared; });
+    TEST_CHECK(!video.frame());
+    video.setChangedCallback({});
   }
   void svgChecks(const std::filesystem::path& root) {
     const auto path = root / "preview.svg";
@@ -378,6 +430,7 @@ int main(int argc, char** argv) {
     svgChecks(root);
     inheritedTextChecks(root);
     folderTotalsChecks(root);
+    videoChecks(root);
     std::println("preview checks passed");
   } catch (const std::exception& error) {
     std::println(stderr, "preview: {}", error.what());

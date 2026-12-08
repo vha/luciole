@@ -903,6 +903,7 @@ namespace {
     Fixture fixture;
     luciole::ConfigService config(fixture.paths());
     TEST_CHECK(config.reload() && config.settings().browser.showPreview);
+    TEST_CHECK(config.settings().browser.videoPreview == luciole::VideoPreviewOptions{});
     fixture.write("config.toml", "[browser]\nshow_preview = true\nshow_hidden = true\n");
     TEST_CHECK(config.reload() && config.settings().browser.showPreview);
     TEST_CHECK(
@@ -958,6 +959,13 @@ namespace {
             == luciole::AtomicWriteState::Durable
         && config.settings().browser.previewWidth == 444
     );
+    const std::array videoOverrides{
+        luciole::OverrideEdit{P::VideoPreviewAutoplay, false}, luciole::OverrideEdit{P::VideoPreviewLoop, false},
+        luciole::OverrideEdit{P::VideoPreviewSound, true}
+    };
+    TEST_CHECK(config.saveOverrides(videoOverrides) == luciole::AtomicWriteState::Durable);
+    const luciole::VideoPreviewOptions video{.autoplay = false, .loop = false, .sound = true};
+    TEST_CHECK(luciole::loadSettings(fixture.paths())->browser.videoPreview == video);
     for (const auto* value : {"207", "801", "true", "'320'", "320.0"}) {
       fixture.write("config.toml", std::string("[browser]\npreview_width = ") + value + "\n");
       TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());

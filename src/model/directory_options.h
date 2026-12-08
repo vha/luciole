@@ -54,6 +54,12 @@ namespace luciole {
     TimeFormat timeFormat = TimeFormat::Hour24;
     bool operator==(const BrowsePresentation&) const = default;
   };
+  struct VideoPreviewOptions {
+    bool autoplay = true;
+    bool loop = true;
+    bool sound = false;
+    bool operator==(const VideoPreviewOptions&) const = default;
+  };
   enum class ActivationMode : std::uint8_t { SingleClick, DoubleClick };
   enum class TypingMode : std::uint8_t { Search, Typeahead, Filter };
   enum class DropAction : std::uint8_t { Menu, Copy, Move };

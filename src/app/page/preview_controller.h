@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/scene/node.h"
+#include "thumbnails/preview_video.h"
 
 #include <memory>
 #include <optional>
@@ -48,6 +49,7 @@ public:
 private:
   void openPreviewed(bool with);
   void toggleQuickPreviewExpanded();
+  void videoChanged();
   std::unique_ptr<FilePreviewView> makeView(bool quick);
   // The quick preview's content size within the window.
   std::pair<float, float> quickPreviewSize() const;
@@ -58,6 +60,7 @@ private:
   luciole::FileIconCache& m_icons;
   RenderContext& m_renderer;
   ApplicationChooserController& m_applications;
+  luciole::PreviewVideo m_video;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
   bool m_expandQuickPreview = false;

@@ -250,6 +250,11 @@ luciole::MetadataFields luciole::probePreviewMetadata(
     return {};
   }
   auto fields = commonFields(current.get(), timeFormat);
+  if (!entry.symlink && (entry.type == FileType::Regular || entry.type == FileType::Directory)) {
+    if (auto tags = readFileTags(*path); !tags.empty()) {
+      fields.insert(fields.begin(), {i18n::tr("common.tags"), std::move(tags)});
+    }
+  }
   if (readIsSymlink(current.get())) {
     auto links = symbolicLinkFields(*path, current.get(), cancel);
     if (links.empty()) {

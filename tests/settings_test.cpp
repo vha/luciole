@@ -1376,7 +1376,7 @@ namespace {
     constexpr std::array preferences{P::NameColumnWidth,     P::TypeColumnWidth,     P::SizeColumnWidth,
                                      P::ModifiedColumnWidth, P::AccessedColumnWidth, P::CreatedColumnWidth,
                                      P::OwnerColumnWidth,    P::GroupColumnWidth,    P::PermissionsColumnWidth,
-                                     P::LocationColumnWidth, P::ItemsColumnWidth};
+                                     P::LocationColumnWidth, P::ItemsColumnWidth,    P::TagsColumnWidth};
     Fixture fixture;
     luciole::ConfigService config(fixture.paths());
     TEST_CHECK(config.reload() && config.settings().browser.columnWidths == luciole::kDefaultDetailsColumnWidths);
@@ -1436,7 +1436,7 @@ namespace {
   void testExtendedColumns() {
     using P = luciole::BrowserPreference;
     const std::array keys{P::ShowAccessedColumn,    P::ShowCreatedColumn,  P::ShowOwnerColumn, P::ShowGroupColumn,
-                          P::ShowPermissionsColumn, P::ShowLocationColumn, P::ShowItemsColumn};
+                          P::ShowPermissionsColumn, P::ShowLocationColumn, P::ShowItemsColumn, P::ShowTagsColumn};
     Fixture fixture;
     luciole::ConfigService config(fixture.paths());
     TEST_CHECK(config.reload());
@@ -1485,7 +1485,7 @@ namespace {
     TEST_CHECK(config.reload() && config.settings().browser.columnOrder == luciole::kDefaultDetailsColumnOrder);
     const luciole::DetailsColumnOrder baseOrder{Column::Modified, Column::Type,  Column::Size,  Column::Accessed,
                                                 Column::Created,  Column::Owner, Column::Group, Column::Permissions,
-                                                Column::Location, Column::Items};
+                                                Column::Location, Column::Items, Column::Tags};
     const std::string base = "[browser]\ncolumn_order = ['modified', 'type', 'size']\nshow_size_column = false\n";
     fixture.write("config.toml", base);
     fixture.write("settings.toml", "[browser]\ngrid_icon_size = 64\n");
@@ -1508,7 +1508,7 @@ namespace {
                  Preference::ColumnOrder,
                  luciole::DetailsColumnOrder{
                      Column::Type, Column::Type, Column::Size, Column::Accessed, Column::Created, Column::Owner,
-                     Column::Group, Column::Permissions, Column::Location, Column::Items
+                     Column::Group, Column::Permissions, Column::Location, Column::Items, Column::Tags
                  }
              },
              luciole::OverrideEdit{

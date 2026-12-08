@@ -3,7 +3,41 @@
 #include "fs/gio_interop.h"
 #include "i18n/i18n.h"
 
+#include <algorithm>
 #include <format>
+#include <ranges>
+#include <string_view>
+#include <sys/xattr.h>
+
+std::string luciole::readFileTags(const std::string& path) {
+  constexpr auto attribute = "user.xdg.tags";
+  const auto size = ::lgetxattr(path.c_str(), attribute, nullptr, 0);
+  if (size <= 0 || size > 65536) {
+    return {};
+  }
+  std::string bytes(static_cast<std::size_t>(size), '\0');
+  const auto length = ::lgetxattr(path.c_str(), attribute, bytes.data(), bytes.size());
+  if (length <= 0) {
+    return {};
+  }
+  bytes.resize(static_cast<std::size_t>(length));
+  std::ranges::replace_if(bytes, [](char byte) { return g_ascii_iscntrl(byte) != FALSE; }, ' ');
+  const GString text(g_utf8_make_valid(bytes.data(), length));
+
+  std::string tags;
+  for (const auto part : std::views::split(std::string_view(text.get()), ',')) {
+    const std::string_view tag(part);
+    const auto first = tag.find_first_not_of(' ');
+    if (first == std::string_view::npos) {
+      continue;
+    }
+    if (!tags.empty()) {
+      tags += ", ";
+    }
+    tags += tag.substr(first, tag.find_last_not_of(' ') - first + 1);
+  }
+  return tags;
+}
 
 luciole::InternedText luciole::readContentType(GFileInfo* info) {
   for (const auto* attribute : {G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, G_FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE}) {

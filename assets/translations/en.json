@@ -604,6 +604,7 @@
     "settings": "Settings",
     "size": "Size",
     "skipped": "Skipped",
+    "tags": "Tags",
     "type": "Type",
     "undo": "Undo",
     "unknown": "Unknown",
@@ -1959,8 +1960,8 @@
       "move": "Move Here"
     },
     "emblems": {
-      "hint": "Badges on links and read-only items",
-      "label": "Link and Read-Only Emblems"
+      "hint": "Badges on links, read-only items, and tagged items",
+      "label": "Show Emblems"
     },
     "error": {
       "save-failed": "Cannot save settings."
@@ -2218,7 +2219,7 @@
       "label": "Sort Button"
     },
     "sort-by": {
-      "hint": "List headers also sort by their column",
+      "hint": "Sortable List headers can also change the order",
       "label": "Sort By"
     },
     "sort-descending": {
@@ -2246,6 +2247,9 @@
     "tab-bar": {
       "hint": "Even with a single tab",
       "label": "Always Show Tab Bar"
+    },
+    "tags-caption": {
+      "hint": "Existing file tags below the item name"
     },
     "terminal-command": {
       "hint": "For example: foot or kitty. Leave empty to use $TERMINAL, then automatic discovery.",

@@ -12,6 +12,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <print>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <thread>
 
 namespace {
@@ -73,6 +74,23 @@ namespace {
     wait([&] { return !metadata.busy(); });
     return metadata.fields();
   }
+  void tagChecks(const fs::path& root) {
+    const auto path = root / "tagged.txt";
+    std::ofstream(path) << "Plain text.";
+    luciole::PreviewMetadataService metadata;
+    const auto show = [&] {
+      metadata.show(entry(path, "text/plain"), {});
+      wait([&] { return !metadata.busy(); });
+      return value(metadata.fields(), "Tags");
+    };
+    TEST_CHECK(show().empty());
+    const std::string tags = "00, café, R&D <draft>, , review\nnext";
+    TEST_CHECK(::setxattr(path.c_str(), "user.xdg.tags", tags.data(), tags.size(), 0) == 0);
+    TEST_CHECK(show() == "00, café, R&D <draft>, review next");
+    TEST_CHECK(::removexattr(path.c_str(), "user.xdg.tags") == 0);
+    TEST_CHECK(show().empty());
+  }
+
   void parserChecks() {
     const auto fields = luciole::parseMediaMetadata(
         R"({"format":{"format_long_name":"Test","duration":"1.25","bit_rate":"128000","tags":{"title":"<b>literal café","artist":"Artist\nName"}},"streams":[{"codec_type":"video","codec_name":"png","width":1,"height":1,"disposition":{"attached_pic":1}},{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"30000/1001","nb_frames":"N/A","side_data_list":[{"rotation":-90}]},{"codec_type":"audio","codec_name":"aac","sample_rate":"48000","channels":2,"channel_layout":"stereo"}]})"
@@ -480,6 +498,7 @@ int main(int argc, char** argv) {
   imageChecks(root);
   launcherChecks(root);
   nativeFactsChecks(root);
+  tagChecks(root);
   symbolicLinkChecks(root);
   mediaChecks(root);
   lifecycleChecks(root);

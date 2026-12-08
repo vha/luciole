@@ -432,6 +432,7 @@ void SettingsDialog::addViewsPage() {
   addBool(
       P::ShowModifiedCaption, i18n::tr("settings.modified-caption.label"), i18n::tr("settings.modified-caption.hint")
   );
+  addBool(P::ShowTagsCaption, i18n::tr("common.tags"), i18n::tr("settings.tags-caption.hint"));
   card(i18n::tr("settings.card.column-view"));
   addNumber(
       P::MillerColumnWidth, i18n::tr("settings.column-width.label"), {180, 208, 240, 260, 300, 360, 480, 640, 800},
@@ -469,6 +470,7 @@ void SettingsDialog::addListColumnsPage() {
   addBool(P::ShowPermissionsColumn, i18n::tr("common.permissions"));
   addBool(P::ShowLocationColumn, i18n::tr("common.location"));
   addBool(P::ShowItemsColumn, i18n::tr("common.items"));
+  addBool(P::ShowTagsColumn, i18n::tr("common.tags"));
   card(i18n::tr("settings.card.column-widths"));
   addNumber(P::NameColumnWidth, i18n::tr("settings.column-widths.name"), widths(160, 16384, true));
   addNumber(P::TypeColumnWidth, i18n::tr("common.type"), widths(64, 2048));
@@ -481,6 +483,7 @@ void SettingsDialog::addListColumnsPage() {
   addNumber(P::PermissionsColumnWidth, i18n::tr("common.permissions"), widths(64, 2048));
   addNumber(P::LocationColumnWidth, i18n::tr("common.location"), widths(64, 2048));
   addNumber(P::ItemsColumnWidth, i18n::tr("common.items"), widths(64, 2048));
+  addNumber(P::TagsColumnWidth, i18n::tr("common.tags"), widths(64, 2048));
 }
 
 void SettingsDialog::addFilePickerPage() {

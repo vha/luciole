@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -73,17 +74,22 @@ std::unique_ptr<Flex> DetailsHeaderController::buildHeader() {
   );
   for (const auto column : luciole::kDefaultDetailsColumnOrder) {
     const auto index = static_cast<std::size_t>(column);
+    const auto field = luciole::detailsColumnSort(column);
+    const auto label = i18n::tr(luciole::detailsColumnLabelKey(column));
+    std::function<void()> click;
+    if (field) {
+      click = [this, field = *field] { sortBy(field); };
+    }
     row->addChild(
         ui::button(
             {.out = &m_headers[index],
-             .text = i18n::tr(luciole::detailsColumnLabelKey(column)),
+             .text = label,
              .controlHeight = Style::controlHeightSm,
              .contentAlign = ButtonContentAlign::Start,
              .variant = ButtonVariant::Ghost,
-             .tooltip =
-                 i18n::tr("properties.column.sort-tooltip", "column", i18n::tr(luciole::detailsColumnLabelKey(column))),
+             .tooltip = field ? i18n::tr("properties.column.sort-tooltip", "column", label) : std::string{},
              .paddingH = Style::spaceSm,
-             .onClick = [this, column] { sortBy(luciole::detailsColumnSort(column)); }}
+             .onClick = std::move(click)}
         )
     );
   }

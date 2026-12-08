@@ -118,6 +118,16 @@ const std::string& luciole::DirectoryEntry::parentDisplayName() const {
   return extra ? extra->parentDisplayName : none;
 }
 
+std::string_view luciole::DirectoryEntry::fileTags() const {
+  return extra ? std::string_view(extra->fileTags) : std::string_view{};
+}
+
+void luciole::DirectoryEntry::setFileTags(std::string text) {
+  if (!text.empty() || !fileTags().empty()) {
+    editExtra().fileTags = std::move(text);
+  }
+}
+
 const luciole::TrashInfo* luciole::DirectoryEntry::trash() const {
   return extra && extra->trash ? &*extra->trash : nullptr;
 }

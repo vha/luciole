@@ -25,7 +25,8 @@ namespace luciole {
     inline constexpr std::uint8_t Owner = 4;
     inline constexpr std::uint8_t Group = 8;
     inline constexpr std::uint8_t Permissions = 16;
-    inline constexpr std::uint8_t All = 31;
+    inline constexpr std::uint8_t Tags = 32;
+    inline constexpr std::uint8_t All = Accessed | Created | Owner | Group | Permissions | Tags;
   } // namespace EntryDetails
   // Where an entry lives. A listing shares one folder between its entries, and each entry's location is that
   // folder's child named by the entry; other entries hold their whole location.
@@ -50,6 +51,7 @@ namespace luciole {
     std::optional<std::string> etag;        // Only when it is not a local modification tag.
     std::optional<FileIdentity> identity;   // Only when it is not a local device and inode pair.
     std::string parentDisplayName;
+    std::string fileTags;
     std::optional<TrashInfo> trash;
     // Provider shortcut destination, or the file a Recent item stands for; never replaces the entry operation address.
     std::optional<Location> target;
@@ -112,6 +114,7 @@ namespace luciole {
     std::optional<FileIdentity> identity() const;
     // Search result context; never an operation address.
     const std::string& parentDisplayName() const;
+    std::string_view fileTags() const;
     // Set only for Trash items.
     const TrashInfo* trash() const;
     // The Trash facts, empty outside the Trash.
@@ -122,6 +125,7 @@ namespace luciole {
     void setEtag(std::optional<std::string> etag);
     void setIdentity(std::optional<FileIdentity> identity);
     void setParentDisplayName(std::string text);
+    void setFileTags(std::string text);
     void setTrash(std::optional<TrashInfo> trash);
     void setShortcutTarget(std::optional<Location> target);
     // Also swaps the generic link icon for the folder icon, and back. Other icons, such as a linked special

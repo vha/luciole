@@ -73,6 +73,7 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `show_size_caption` | `false` | Size caption in Grid view |
 | `show_type_caption` | `false` | Type caption in Grid view |
 | `show_modified_caption` | `false` | Modified-time caption in Grid view |
+| `show_tags_caption` | `false` | Tags caption in Grid view |
 | `show_emblems` | `true` | File emblems |
 | `selection_gutters` | `true` | Keep visible gaps between adjacent selected tiles; disable for one connected selection block |
 | `show_hidden` | `false` | Hidden entries |
@@ -138,11 +139,11 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 
 ### List columns
 
-Name is always present. Type, Size and Modified are visible by default; Accessed, Created, Owner, Group, Permissions, Location and Items are hidden by default.
+Name is always present. Type, Size and Modified are visible by default; Accessed, Created, Owner, Group, Permissions, Location, Items and Tags are hidden by default.
 
-Visibility keys are `show_type_column`, `show_size_column`, `show_modified_column`, `show_accessed_column`, `show_created_column`, `show_owner_column`, `show_group_column`, `show_permissions_column`, `show_location_column` and `show_items_column`.
+Visibility keys are `show_type_column`, `show_size_column`, `show_modified_column`, `show_accessed_column`, `show_created_column`, `show_owner_column`, `show_group_column`, `show_permissions_column`, `show_location_column`, `show_items_column` and `show_tags_column`.
 
-`column_order` lists unique column names. It must include `"type"`, `"size"` and `"modified"`; the optional names are `"accessed"`, `"created"`, `"owner"`, `"group"`, `"permissions"`, `"location"` and `"items"`, and omitted ones are appended in that order. Name is not an entry.
+`column_order` lists unique column names. It must include `"type"`, `"size"` and `"modified"`; the optional names are `"accessed"`, `"created"`, `"owner"`, `"group"`, `"permissions"`, `"location"`, `"items"` and `"tags"`, and omitted ones are appended in that order. Name is not an entry.
 
 | Key | Default |
 | --- | --- |
@@ -157,6 +158,7 @@ Visibility keys are `show_type_column`, `show_size_column`, `show_modified_colum
 | `permissions_column_width` | `112` |
 | `location_column_width` | `260` |
 | `items_column_width` | `96` |
+| `tags_column_width` | `180` |
 
 Name accepts `0` for automatic sizing or an integer from `160` through `16384`. Other widths accept integers from `64` through `2048`.
 

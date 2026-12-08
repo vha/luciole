@@ -73,6 +73,7 @@ namespace {
     adapter.setTileVisible(*tile, false);
     auto extra = std::make_shared<luciole::EntryExtra>();
     extra->parentDisplayName = "wallpapers";
+    extra->fileTags = "00, café";
     const luciole::DirectoryEntry entry{
         .id = 1,
         .place = luciole::Location::fromPath("/fixture/sculpted_ascent_light.webp"),
@@ -104,7 +105,7 @@ namespace {
             for (const bool gutters : {true, false}) {
               const luciole::BrowsePresentation presentation{
                   .density = density,
-                  .captions = {.size = captions, .type = captions, .modified = captions},
+                  .captions = {.size = captions, .type = captions, .modified = captions, .tags = captions},
                   .showEmblems = false,
                   .selectionGutters = gutters
               };
@@ -122,6 +123,10 @@ namespace {
                     labels.push_back(label);
                   }
                 }
+                TEST_CHECK(
+                    std::ranges::any_of(labels, [&](const Label* label) { return label->text() == extra->fileTags; })
+                    == (captions && context)
+                );
                 std::ranges::sort(labels, {}, &Label::y);
                 float previousBottom = 0.0F;
                 for (const auto* label : labels) {

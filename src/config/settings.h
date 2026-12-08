@@ -155,6 +155,7 @@ namespace luciole {
     ShowSizeCaption,
     ShowTypeCaption,
     ShowModifiedCaption,
+    ShowTagsCaption,
     ShowEmblems,
     SelectionGutters,
     SidebarWidth,
@@ -192,6 +193,7 @@ namespace luciole {
     ShowPermissionsColumn,
     ShowLocationColumn,
     ShowItemsColumn,
+    ShowTagsColumn,
     ColumnOrder,
     NameColumnWidth,
     TypeColumnWidth,
@@ -204,6 +206,7 @@ namespace luciole {
     PermissionsColumnWidth,
     LocationColumnWidth,
     ItemsColumnWidth,
+    TagsColumnWidth,
     ThumbnailPolicy,
     ThumbnailMaxFileMib,
     ThumbnailCacheMib,
@@ -281,6 +284,7 @@ namespace luciole {
     static constexpr PreferenceKey<bool> ShowSizeCaption{Id::ShowSizeCaption};
     static constexpr PreferenceKey<bool> ShowTypeCaption{Id::ShowTypeCaption};
     static constexpr PreferenceKey<bool> ShowModifiedCaption{Id::ShowModifiedCaption};
+    static constexpr PreferenceKey<bool> ShowTagsCaption{Id::ShowTagsCaption};
     static constexpr PreferenceKey<bool> ShowEmblems{Id::ShowEmblems};
     static constexpr PreferenceKey<bool> SelectionGutters{Id::SelectionGutters};
     static constexpr PreferenceKey<int> SidebarWidth{Id::SidebarWidth};
@@ -318,6 +322,7 @@ namespace luciole {
     static constexpr PreferenceKey<bool> ShowPermissionsColumn{Id::ShowPermissionsColumn};
     static constexpr PreferenceKey<bool> ShowLocationColumn{Id::ShowLocationColumn};
     static constexpr PreferenceKey<bool> ShowItemsColumn{Id::ShowItemsColumn};
+    static constexpr PreferenceKey<bool> ShowTagsColumn{Id::ShowTagsColumn};
     static constexpr PreferenceKey<luciole::DetailsColumnOrder> ColumnOrder{Id::ColumnOrder};
     static constexpr PreferenceKey<int> NameColumnWidth{Id::NameColumnWidth};
     static constexpr PreferenceKey<int> TypeColumnWidth{Id::TypeColumnWidth};
@@ -330,6 +335,7 @@ namespace luciole {
     static constexpr PreferenceKey<int> PermissionsColumnWidth{Id::PermissionsColumnWidth};
     static constexpr PreferenceKey<int> LocationColumnWidth{Id::LocationColumnWidth};
     static constexpr PreferenceKey<int> ItemsColumnWidth{Id::ItemsColumnWidth};
+    static constexpr PreferenceKey<int> TagsColumnWidth{Id::TagsColumnWidth};
     static constexpr PreferenceKey<luciole::ThumbnailPolicy> ThumbnailPolicy{Id::ThumbnailPolicy};
     static constexpr PreferenceKey<int> ThumbnailMaxFileMib{Id::ThumbnailMaxFileMib};
     static constexpr PreferenceKey<int> ThumbnailCacheMib{Id::ThumbnailCacheMib};

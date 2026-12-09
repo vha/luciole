@@ -27,8 +27,8 @@ namespace {
     };
   }
 
-  float primaryPosition(const InputArea::PointerData& data, ScrollOrientation orientation) {
-    return orientation == ScrollOrientation::Horizontal ? data.localX : data.localY;
+  float positionInScrollbar(const InputArea& area, const InputArea::PointerData& data, ScrollOrientation orientation) {
+    return orientation == ScrollOrientation::Horizontal ? area.x() + data.localX : area.y() + data.localY;
   }
 
   bool acceptsScrollAxis(const InputArea::PointerData& data, ScrollOrientation orientation) {
@@ -47,7 +47,32 @@ Scrollbar::Scrollbar() {
   auto thumb = std::make_unique<RectNode>();
   m_thumb = static_cast<RectNode*>(addChild(std::move(thumb)));
 
+  const auto drag = [this](const InputArea& area, const InputArea::PointerData& data) {
+    if (!area.pressed() || m_thumbTravel <= 0.0F || !m_onScrollChanged) {
+      return;
+    }
+    const float delta = positionInScrollbar(area, data, m_orientation) - m_dragStartPosition;
+    const float offsetPerPx = m_maxScroll / m_thumbTravel;
+    m_onScrollChanged(std::clamp(m_dragStartOffset + delta * offsetPerPx, 0.0F, m_maxScroll));
+  };
+
   auto trackArea = std::make_unique<InputArea>();
+  trackArea->setOnPress([this](const InputArea::PointerData& data) {
+    if (data.button != BTN_LEFT) {
+      return;
+    }
+    if (data.pressed && m_thumbTravel > 0.0F && m_onScrollChanged) {
+      const float thumbExtent = m_orientation == ScrollOrientation::Horizontal ? m_thumb->width() : m_thumb->height();
+      m_dragStartPosition = positionInScrollbar(*m_trackArea, data, m_orientation);
+      const float thumbStart = m_dragStartPosition - m_trackInset - thumbExtent * 0.5F;
+      const float fraction = std::clamp(thumbStart / m_thumbTravel, 0.0F, 1.0F);
+      m_dragStartOffset = fraction * m_maxScroll;
+      m_onScrollChanged(m_dragStartOffset);
+    }
+    updateExpanded();
+  });
+  trackArea->setOnMotion([this, drag](const InputArea::PointerData& data) { drag(*m_trackArea, data); });
+  trackArea->setOnCancel([this] { updateExpanded(); });
   trackArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!acceptsScrollAxis(data, m_orientation) || !m_onScrollChanged) {
       return false;
@@ -66,23 +91,13 @@ Scrollbar::Scrollbar() {
       return;
     }
     if (data.pressed) {
-      const float localPosition = primaryPosition(data, m_orientation);
-      const float thumbPosition = m_orientation == ScrollOrientation::Horizontal ? m_thumbArea->x() : m_thumbArea->y();
-      m_dragStartPosition = localPosition + thumbPosition;
+      m_dragStartPosition = positionInScrollbar(*m_thumbArea, data, m_orientation);
       m_dragStartOffset = currentOffset();
     }
     updateExpanded();
   });
-  thumbArea->setOnMotion([this](const InputArea::PointerData& data) {
-    if (m_thumbTravel <= 0.0F || !m_onScrollChanged || m_thumbArea == nullptr || !m_thumbArea->pressed()) {
-      return;
-    }
-    const float localPosition = primaryPosition(data, m_orientation);
-    const float thumbPosition = m_orientation == ScrollOrientation::Horizontal ? m_thumbArea->x() : m_thumbArea->y();
-    const float delta = localPosition + thumbPosition - m_dragStartPosition;
-    const float offsetPerPx = m_maxScroll / m_thumbTravel;
-    m_onScrollChanged(std::clamp(m_dragStartOffset + delta * offsetPerPx, 0.0F, m_maxScroll));
-  });
+  thumbArea->setOnMotion([this, drag](const InputArea::PointerData& data) { drag(*m_thumbArea, data); });
+  thumbArea->setOnCancel([this] { updateExpanded(); });
   thumbArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!acceptsScrollAxis(data, m_orientation) || !m_onScrollChanged) {
       return false;
@@ -204,7 +219,8 @@ void Scrollbar::applyGeometry() {
 void Scrollbar::updateExpanded() {
   const bool hovered =
       (m_trackArea != nullptr && m_trackArea->hovered()) || (m_thumbArea != nullptr && m_thumbArea->hovered());
-  const bool dragging = m_thumbArea != nullptr && m_thumbArea->pressed();
+  const bool dragging =
+      (m_trackArea != nullptr && m_trackArea->pressed()) || (m_thumbArea != nullptr && m_thumbArea->pressed());
   setExpanded(m_shown && (hovered || dragging));
 }
 

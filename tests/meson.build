@@ -27,6 +27,7 @@ test_table = [
   {'name': 'system-mounts', 'deps': [operations_dep, platform_dep, event_loop_dep], 'env': gio_env},
   {'name': 'ws-discovery', 'deps': [fs_dep], 'env': gio_env, 'wrapper': files('ws_discovery_test.py')},
   {'name': 'input-lifetime', 'deps': [noctalia_ui_dep]},
+  {'name': 'scrollbar', 'deps': [noctalia_ui_dep]},
   {'name': 'window-move-gesture', 'deps': [model_dep]},
   {'name': 'tab-workspace', 'deps': [browser_dep]},
   {'name': 'job-routing', 'deps': [browser_dep]},

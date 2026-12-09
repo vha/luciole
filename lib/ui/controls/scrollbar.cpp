@@ -47,31 +47,33 @@ Scrollbar::Scrollbar() {
   auto thumb = std::make_unique<RectNode>();
   m_thumb = static_cast<RectNode*>(addChild(std::move(thumb)));
 
-  const auto drag = [this](const InputArea& area, const InputArea::PointerData& data) {
-    if (!area.pressed() || m_thumbTravel <= 0.0F || !m_onScrollChanged) {
+  const auto scrollToTrackPosition = [this](const InputArea::PointerData& data) {
+    if (m_thumbTravel <= 0.0F || !m_onScrollChanged) {
       return;
     }
-    const float delta = positionInScrollbar(area, data, m_orientation) - m_dragStartPosition;
-    const float offsetPerPx = m_maxScroll / m_thumbTravel;
-    m_onScrollChanged(std::clamp(m_dragStartOffset + delta * offsetPerPx, 0.0F, m_maxScroll));
+    const bool horizontal = m_orientation == ScrollOrientation::Horizontal;
+    const float pointer = horizontal ? data.localX : data.localY;
+    const float thumbExtent = horizontal ? m_thumb->width() : m_thumb->height();
+    const float thumbStart = pointer - thumbExtent * 0.5F;
+    const float fraction = std::clamp(thumbStart / m_thumbTravel, 0.0F, 1.0F);
+    m_onScrollChanged(fraction * m_maxScroll);
   };
 
   auto trackArea = std::make_unique<InputArea>();
-  trackArea->setOnPress([this](const InputArea::PointerData& data) {
+  trackArea->setOnPress([this, scrollToTrackPosition](const InputArea::PointerData& data) {
     if (data.button != BTN_LEFT) {
       return;
     }
-    if (data.pressed && m_thumbTravel > 0.0F && m_onScrollChanged) {
-      const float thumbExtent = m_orientation == ScrollOrientation::Horizontal ? m_thumb->width() : m_thumb->height();
-      m_dragStartPosition = positionInScrollbar(*m_trackArea, data, m_orientation);
-      const float thumbStart = m_dragStartPosition - m_trackInset - thumbExtent * 0.5F;
-      const float fraction = std::clamp(thumbStart / m_thumbTravel, 0.0F, 1.0F);
-      m_dragStartOffset = fraction * m_maxScroll;
-      m_onScrollChanged(m_dragStartOffset);
+    if (data.pressed) {
+      scrollToTrackPosition(data);
     }
     updateExpanded();
   });
-  trackArea->setOnMotion([this, drag](const InputArea::PointerData& data) { drag(*m_trackArea, data); });
+  trackArea->setOnMotion([this, scrollToTrackPosition](const InputArea::PointerData& data) {
+    if (m_trackArea->pressed()) {
+      scrollToTrackPosition(data);
+    }
+  });
   trackArea->setOnCancel([this] { updateExpanded(); });
   trackArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!acceptsScrollAxis(data, m_orientation) || !m_onScrollChanged) {
@@ -96,7 +98,14 @@ Scrollbar::Scrollbar() {
     }
     updateExpanded();
   });
-  thumbArea->setOnMotion([this, drag](const InputArea::PointerData& data) { drag(*m_thumbArea, data); });
+  thumbArea->setOnMotion([this](const InputArea::PointerData& data) {
+    if (!m_thumbArea->pressed() || m_thumbTravel <= 0.0F || !m_onScrollChanged) {
+      return;
+    }
+    const float delta = positionInScrollbar(*m_thumbArea, data, m_orientation) - m_dragStartPosition;
+    const float offsetPerPx = m_maxScroll / m_thumbTravel;
+    m_onScrollChanged(std::clamp(m_dragStartOffset + delta * offsetPerPx, 0.0F, m_maxScroll));
+  });
   thumbArea->setOnCancel([this] { updateExpanded(); });
   thumbArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
     if (!acceptsScrollAxis(data, m_orientation) || !m_onScrollChanged) {

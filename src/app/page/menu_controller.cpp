@@ -22,6 +22,7 @@
 #include "core/deferred_call.h"
 #include "fs/archive_type.h"
 #include "fs/entry_access.h"
+#include "fs/name_matching.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "platform/terminal_launcher.h"
@@ -897,6 +898,8 @@ void MenuController::menuClosed() {
   m_trashAvailability.cancel();
   m_menu = nullptr;
   m_scroll = nullptr;
+  m_tagFilterMenuLoading = false;
+  m_tagFilterMenuGeneration = 0;
 }
 
 void MenuController::showContextMenu(
@@ -1107,6 +1110,110 @@ void MenuController::openColumnsMenu(const LayoutRect& anchor, std::optional<luc
       },
       anchor
   );
+}
+
+void MenuController::openTagFilterMenu(LayoutRect anchor) {
+  auto& browser = m_page.browser();
+  const auto& tagFilter = browser.tagFilter();
+  const auto summary = browser.availableTags();
+  if (summary.loading) {
+    browser.requestAllTags();
+  }
+  auto items = summary.tags;
+  for (const auto& activeTag : tagFilter.include) {
+    const auto activeFolded = luciole::foldedDisplayText(activeTag);
+    const bool present = std::ranges::any_of(items, [&](const luciole::FolderTagCount& item) {
+      return luciole::foldedDisplayText(item.name) == activeFolded;
+    });
+    if (!present) {
+      items.push_back({activeTag, 0});
+    }
+  }
+  constexpr int kUntaggedId = 1;
+  constexpr int kClearId = 2;
+  constexpr int kFirstTagId = 100;
+  std::vector<ContextMenuControlEntry> entries;
+  if (summary.loading) {
+    entries.push_back({.label = i18n::tr("location.tags.reading"), .enabled = false, .glyph = "tag"});
+  }
+  if (!items.empty()) {
+    for (std::size_t index = 0; index < items.size(); ++index) {
+      const auto& item = items[index];
+      const auto itemFolded = luciole::foldedDisplayText(item.name);
+      const bool checked =
+          !tagFilter.untaggedOnly && std::ranges::any_of(tagFilter.include, [&](const std::string& selected) {
+            return luciole::foldedDisplayText(selected) == itemFolded;
+          });
+      entries.push_back(
+          {.id = kFirstTagId + static_cast<int>(index),
+           .label = item.name,
+           .checkmark = true,
+           .toggleState = checked ? 1 : 0,
+           .glyph = "tag",
+           .shortcut = std::to_string(item.count)}
+      );
+    }
+  } else if (!summary.loading) {
+    entries.push_back({.label = i18n::tr("location.tags.none"), .enabled = false, .glyph = "tag-off"});
+  }
+  addSeparator(entries);
+  entries.push_back(
+      {.id = kUntaggedId,
+       .label = i18n::tr("location.tags.untagged"),
+       .checkmark = true,
+       .toggleState = tagFilter.untaggedOnly ? 1 : 0,
+       .glyph = "tag-off",
+       .shortcut = summary.loading ? std::nullopt : std::optional(std::to_string(summary.untagged))}
+  );
+  if (tagFilter.active()) {
+    entries.push_back({.id = kClearId, .label = i18n::tr("location.tags.clear"), .glyph = "x"});
+  }
+  showContextMenu(
+      std::move(entries),
+      [this, items = std::move(items)](int id) {
+        if (id == kClearId) {
+          m_page.resetFileView();
+          m_page.browser().clearTagFilter();
+          m_page.focusFileList();
+          m_page.requestSync();
+        } else if (id == kUntaggedId) {
+          m_page.resetFileView();
+          m_page.browser().setUntaggedFilter(!m_page.browser().tagFilter().untaggedOnly);
+          m_page.focusFileList();
+          m_page.requestSync();
+        } else if (id >= kFirstTagId) {
+          const auto index = static_cast<std::size_t>(id - kFirstTagId);
+          if (index < items.size()) {
+            m_page.resetFileView();
+            m_page.browser().toggleTagFilter(items[index].name);
+            m_page.focusFileList();
+            m_page.requestSync();
+          }
+        }
+      },
+      anchor
+  );
+  if (summary.loading && m_page.popupSurface()) {
+    m_tagFilterMenuLoading = true;
+    m_tagFilterMenuAnchor = anchor;
+    m_tagFilterMenuGeneration = m_page.activePopup().generation();
+  } else {
+    m_tagFilterMenuLoading = false;
+  }
+}
+
+void MenuController::refreshTagFilterMenu() {
+  if (!m_tagFilterMenuLoading
+      || m_menu == nullptr
+      || m_page.popupSurface() == nullptr
+      || m_tagFilterMenuGeneration != m_page.activePopup().generation()) {
+    return;
+  }
+  if (m_page.browser().availableTags().loading) {
+    return;
+  }
+  m_tagFilterMenuLoading = false;
+  openTagFilterMenu(m_tagFilterMenuAnchor);
 }
 
 std::vector<ContextMenuControlEntry> MenuController::sortEntries(const luciole::ActionRequest& request) const {

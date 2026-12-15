@@ -57,6 +57,8 @@ public:
   // The menu of the separator line in front of Places row `before`.
   void openSeparatorMenu(std::size_t before, float x, float y);
   void openColumnsMenu(const LayoutRect& anchor, std::optional<luciole::DetailsColumn> column = std::nullopt);
+  void openTagFilterMenu(LayoutRect anchor);
+  void refreshTagFilterMenu();
   // Moves `item` along the toolbar, shows or hides toolbar buttons, and resets the order.
   void openToolbarMenu(const LayoutRect& anchor, luciole::ToolbarItem item);
   void openBreadcrumbMenu(const luciole::Location& target, LayoutRect anchor);
@@ -115,5 +117,8 @@ private:
   ContextMenuControl* m_menu = nullptr;
   ScrollView* m_scroll = nullptr;
   luciole::TrashAvailability m_trashAvailability;
+  std::uint64_t m_tagFilterMenuGeneration = 0;
+  LayoutRect m_tagFilterMenuAnchor{};
+  bool m_tagFilterMenuLoading = false;
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 };

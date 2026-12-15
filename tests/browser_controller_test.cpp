@@ -12,6 +12,7 @@
 #include <fstream>
 #include <print>
 #include <stdexcept>
+#include <sys/xattr.h>
 
 namespace {
   using namespace std::chrono_literals;
@@ -1293,6 +1294,177 @@ namespace {
     TEST_CHECK(items(childId) == 10);
   }
 
+  void testTagFiltering() {
+    Fixture fixture;
+    const auto setTags = [](const fs::path& target, std::string_view tags) {
+      TEST_CHECK(::setxattr(target.c_str(), "user.xdg.tags", tags.data(), tags.size(), 0) == 0);
+    };
+    const auto clearTags = [](const fs::path& target) {
+      TEST_CHECK(::removexattr(target.c_str(), "user.xdg.tags") == 0);
+    };
+
+    std::ofstream(fixture.path / "alpha.txt") << "a";
+    std::ofstream(fixture.path / "beta.txt") << "b";
+    std::ofstream(fixture.path / "gamma.txt") << "g";
+    std::ofstream(fixture.path / "child" / "nested-clip.mp4") << "n";
+    std::ofstream(fixture.path / "child" / "nested-plain.mp4") << "p";
+    std::ofstream(fixture.path / ".hidden-tagged") << "h";
+    std::ofstream(fixture.path / "backup~") << "bk";
+
+    setTags(fixture.path / "alpha.txt", "00, keep");
+    setTags(fixture.path / "beta.txt", "00, draft");
+    setTags(fixture.path / "child", "00, to review");
+    setTags(fixture.path / "child" / "nested-clip.mp4", "00, keep");
+    setTags(fixture.path / "child" / "nested-plain.mp4", "draft");
+    setTags(fixture.path / ".hidden-tagged", "secret");
+    setTags(fixture.path / "backup~", "bktag");
+
+    Pump pump;
+    BrowserController browser({}, false);
+    const auto root = Location::fromPath(fixture.path.native());
+    browser.open(root);
+    pump.ready(browser);
+
+    const auto visibleNames = [&] {
+      std::vector<std::string> names;
+      for (const auto row : browser.model().rows()) {
+        names.push_back(browser.model().entry(row)->name);
+      }
+      std::ranges::sort(names);
+      return names;
+    };
+
+    // availableTags() counts visible entries only (respecting showHidden / showBackups) and sorts naturally.
+    {
+      const auto summary = browser.availableTags();
+      TEST_CHECK(!summary.loading);
+      TEST_CHECK((
+          summary.tags
+          == std::vector<luciole::FolderTagCount>{{"00", 3}, {"bktag", 1}, {"draft", 1}, {"keep", 1}, {"to review", 1}}
+      ));
+      // file, gamma.txt, other, folder-link
+      TEST_CHECK(summary.untagged == 4);
+    }
+    browser.setShowBackups(false);
+    {
+      const auto summary = browser.availableTags();
+      TEST_CHECK(
+          (summary.tags == std::vector<luciole::FolderTagCount>{{"00", 3}, {"draft", 1}, {"keep", 1}, {"to review", 1}})
+      );
+    }
+    browser.toggleHidden();
+    {
+      const auto summary = browser.availableTags();
+      TEST_CHECK(std::ranges::any_of(summary.tags, [](const auto& item) {
+        return item.name == "secret" && item.count == 1;
+      }));
+    }
+    browser.toggleHidden();
+    browser.setShowBackups(true);
+
+    // Current-folder tag filtering (AND semantics + untagged + live xattr update).
+    browser.toggleTagFilter("00");
+    TEST_CHECK((browser.tagFilter() == luciole::TagFilter{.include = {"00"}, .untaggedOnly = false}));
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"alpha.txt", "beta.txt", "child"}));
+
+    browser.toggleTagFilter("KEEP");
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"alpha.txt"}));
+
+    setTags(fixture.path / "gamma.txt", "00, keep");
+    pump.until([&] { return visibleNames() == std::vector<std::string>{"alpha.txt", "gamma.txt"}; });
+    clearTags(fixture.path / "gamma.txt");
+    pump.until([&] { return visibleNames() == std::vector<std::string>{"alpha.txt"}; });
+
+    browser.setUntaggedFilter(true);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"file", "folder-link", "gamma.txt", "other"}));
+
+    browser.clearTagFilter();
+    TEST_CHECK(!browser.tagFilter().active() && browser.model().rows().size() == 8);
+
+    // Recursive search with inline tag: syntax + combined tagFilter + fileTags populated on results.
+    browser.setSearchQuery("tag:00");
+    pump.ready(browser);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"alpha.txt", "beta.txt", "child", "nested-clip.mp4"}));
+    for (const auto row : browser.model().rows()) {
+      TEST_CHECK(!browser.model().entry(row)->fileTags().empty());
+    }
+
+    browser.setSearchQuery("clip -tag:draft tag:00");
+    pump.ready(browser);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"nested-clip.mp4"}));
+
+    browser.setSearchQuery("mp4");
+    pump.ready(browser);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"nested-clip.mp4", "nested-plain.mp4"}));
+    browser.toggleTagFilter("keep");
+    pump.ready(browser);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"nested-clip.mp4"}));
+
+    // Clearing the query keeps the active tagFilter in current-folder mode.
+    browser.setSearchQuery({});
+    pump.ready(browser);
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"alpha.txt"}));
+
+    // History navigation preserves tagFilter and duplicateFrom carries it, while opening another folder clears it.
+    const auto otherFolder = Location::fromPath((fixture.path / "other").native());
+    browser.open(otherFolder);
+    pump.ready(browser);
+    TEST_CHECK(!browser.tagFilter().active());
+    TEST_CHECK(browser.back());
+    pump.ready(browser);
+    TEST_CHECK((browser.tagFilter() == luciole::TagFilter{.include = {"keep"}}));
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"alpha.txt"}));
+
+    BrowserController duplicate({}, false);
+    duplicate.duplicateFrom(browser);
+    pump.ready(duplicate);
+    TEST_CHECK((duplicate.tagFilter() == luciole::TagFilter{.include = {"keep"}}));
+    TEST_CHECK(duplicate.model().rows().size() == 1);
+
+    browser.clearTagFilter();
+
+    // Large (>512 item) folder starts in catalogue mode, then loads facts on requestAllTags() / setTagFilter().
+    Fixture largeFixture;
+    for (int i = 0; i < 530; ++i) {
+      std::ofstream(largeFixture.path / ("item-" + std::to_string(i) + ".txt")) << "x";
+    }
+    setTags(largeFixture.path / "item-42.txt", "00");
+    setTags(largeFixture.path / "item-300.txt", "00, keep");
+
+    browser.open(Location::fromPath(largeFixture.path.native()));
+    pump.ready(browser);
+    TEST_CHECK(browser.model().snapshot().entries.isCatalogue());
+    TEST_CHECK(browser.availableTags().loading);
+
+    browser.requestAllTags();
+    pump.until([&] { return !browser.availableTags().loading; });
+    const auto largeSummary = browser.availableTags();
+    TEST_CHECK((largeSummary.tags == std::vector<luciole::FolderTagCount>{{"00", 2}, {"keep", 1}}));
+    // Fixture creates 4 visible untagged entries (child, other, file, folder-link) + 528 untagged item-*.txt.
+    TEST_CHECK(largeSummary.untagged == 532);
+
+    browser.open(otherFolder);
+    pump.ready(browser);
+    browser.back();
+    pump.ready(browser);
+    TEST_CHECK(browser.model().snapshot().entries.isCatalogue());
+
+    browser.setTagFilter({.include = {"00"}});
+    pump.until([&] {
+      return browser.model().snapshot().status == DirectoryStatus::Ready && browser.model().rows().size() == 2;
+    });
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"item-300.txt", "item-42.txt"}));
+
+    // Restoring a tag-filtered visit in history loads out of catalogue mode directly.
+    browser.open(otherFolder);
+    pump.ready(browser);
+    TEST_CHECK(browser.back());
+    pump.until([&] {
+      return browser.model().snapshot().status == DirectoryStatus::Ready && browser.model().rows().size() == 2;
+    });
+    TEST_CHECK((visibleNames() == std::vector<std::string>{"item-300.txt", "item-42.txt"}));
+  }
+
 } // namespace
 
 int main() {
@@ -1317,6 +1489,7 @@ int main() {
     testCurrentFolderFilter();
     testDebouncedSearch();
     testSearchCompositionAndTimeoutLifetime();
+    testTagFiltering();
     std::println("browser controller checks passed");
     return 0;
   } catch (const std::exception& error) {

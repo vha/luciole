@@ -27,6 +27,19 @@ namespace luciole {
     bool grouped = false;
   };
 
+  struct FolderTagCount {
+    std::string name;
+    std::size_t count = 0;
+    bool operator==(const FolderTagCount&) const = default;
+  };
+
+  struct FolderTagSummary {
+    std::vector<FolderTagCount> tags;
+    std::size_t untagged = 0;
+    bool loading = false;
+    bool operator==(const FolderTagSummary&) const = default;
+  };
+
   class BrowserController {
   public:
     BrowserController(
@@ -105,6 +118,13 @@ namespace luciole {
     void submitSearchQuery();
     void setSearchComposing(bool composing);
     bool searchPending() const { return m_searchPending; }
+    const TagFilter& tagFilter() const { return m_tagFilter; }
+    void setTagFilter(TagFilter filter);
+    void toggleTagFilter(const std::string& tag);
+    void setUntaggedFilter(bool untagged);
+    void clearTagFilter();
+    void requestAllTags();
+    FolderTagSummary availableTags() const;
     void activate(EntryId id);
     // Returns true when the callback was deferred. Retired browsing contexts discard it.
     bool whenMetadataReady(std::vector<EntryId> ids, std::function<void()> callback, std::uint8_t details = 0);
@@ -242,6 +262,8 @@ namespace luciole {
     DirectorySession m_session;
     RecursiveSearch m_search;
     std::string m_query;
+    TagFilter m_tagFilter;
+    bool m_tagsRequested = false;
     GSource* m_searchTimeout = nullptr;
     bool m_searchPending = false;
     bool m_searchComposing = false;
@@ -256,6 +278,7 @@ namespace luciole {
     struct Visit {
       Location location;
       std::string query;
+      TagFilter tagFilter;
       BrowseViewport viewport;
       std::vector<Reference> selected;
       std::optional<Reference> focus;

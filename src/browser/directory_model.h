@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fs/directory_session.h"
+#include "fs/tag_filter.h"
 #include "model/directory_options.h"
 
 #include <functional>
@@ -135,6 +136,7 @@ namespace luciole {
     bool canSelect() const;
     std::optional<std::size_t> sourceOf(EntryId id) const;
     std::string_view filterText(std::size_t source) const;
+    bool hasTagFilter() const noexcept { return m_filter.tags.active() || m_parsedQuery.hasTagTerms(); }
     struct SortItem {
       EntryId id;
       std::uint32_t source;
@@ -150,7 +152,8 @@ namespace luciole {
     DirectorySnapshot m_snapshot;
     SortOptions m_sort;
     FilterOptions m_filter;
-    std::string m_filterKey;
+    ParsedSearchQuery m_parsedQuery;
+    std::vector<std::string> m_foldedIncludeTags;
     mutable std::unordered_set<std::string> m_typeLabels;
     // Indexed like m_snapshot.entries.
     std::vector<Presentation> m_presentations;

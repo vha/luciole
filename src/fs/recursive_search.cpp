@@ -1,8 +1,11 @@
 #include "fs/recursive_search.h"
 
+#include "fs/file_metadata.h"
 #include "fs/file_visibility.h"
 #include "fs/gio_interop.h"
 #include "fs/name_matching.h"
+#include "fs/native_listing.h"
+#include "fs/tag_filter.h"
 
 #include <deque>
 #include <unordered_set>
@@ -45,10 +48,13 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     std::optional<Folder> current;
     std::optional<Location> root;
     std::unordered_set<std::string> visited;
-    std::string query;
+    ParsedSearchQuery parsedQuery;
+    std::vector<std::string> foldedIncludeTags;
     std::vector<DirectoryEntry> entries;
     bool showHidden = false;
     bool showBackups = true;
+    bool untaggedOnly = false;
+    bool network = false;
     ~Scan() { closeEnumerator(enumerator.get()); }
   };
   struct Request {
@@ -219,9 +225,10 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     const char* display = g_file_info_get_display_name(info);
     const GString fallback(display == nullptr ? g_filename_display_name(name) : nullptr);
     std::string displayName = display != nullptr ? display : fallback.get();
-    const bool match = foldedDisplayText(displayName).contains(scan->query);
+    const bool nameMatch =
+        scan->parsedQuery.nameText.empty() || foldedDisplayText(displayName).contains(scan->parsedQuery.nameText);
     // Most scanned entries neither match nor need descending; skip building their location.
-    if (!folder && !match) {
+    if (!folder && !nameMatch) {
       return;
     }
     const auto location = scan->current->location.child(name);
@@ -238,7 +245,16 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
         }
       }
     }
-    if (!match) {
+    if (!nameMatch) {
+      return;
+    }
+    std::string tags;
+    if (!scan->network && !symlink && (type == FileType::Regular || type == FileType::Directory)) {
+      if (const auto path = location.nativePath()) {
+        tags = readFileTags(*path);
+      }
+    }
+    if (!matchesTagConstraints(tags, scan->foldedIncludeTags, scan->untaggedOnly, scan->parsedQuery)) {
       return;
     }
     const auto parent = gioFile(scan->current->location);
@@ -264,6 +280,7 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     };
     entry.setDisplayName(std::move(displayName));
     entry.setParentDisplayName(parentName.get());
+    entry.setFileTags(std::move(tags));
     entry.setIdentity(readFileIdentity(info));
     if (const char* etag = infoString(info, G_FILE_ATTRIBUTE_ETAG_VALUE)) {
       entry.setEtag(etag);
@@ -286,13 +303,18 @@ void luciole::RecursiveSearch::setChangedCallback(std::function<void()> callback
 const luciole::DirectorySnapshot& luciole::RecursiveSearch::snapshot() const { return m_state->snapshot; }
 std::size_t luciole::RecursiveSearch::skippedFolders() const { return m_state->skipped; }
 void luciole::RecursiveSearch::start(
-    const Location& root, const std::string& query, bool showHidden, bool showBackups
+    const Location& root, const std::string& query, bool showHidden, bool showBackups,
+    std::vector<std::string> includeTags, bool untaggedOnly
 ) {
   const auto destination = root; // NOLINT(performance-unnecessary-copy-initialization)
   const auto state = m_state;
   state->cancel();
   auto scan = std::make_shared<State::Scan>();
-  scan->query = foldedDisplayText(query);
+  scan->parsedQuery = parseSearchQuery(query);
+  scan->foldedIncludeTags = foldTagNames(includeTags);
+  scan->untaggedOnly = untaggedOnly;
+  const auto rootPath = destination.nativePath();
+  scan->network = rootPath && networkFilesystem(*rootPath);
   scan->root = destination;
   scan->showHidden = showHidden;
   scan->showBackups = showBackups;

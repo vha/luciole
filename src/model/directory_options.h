@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace luciole {
   inline constexpr std::array<int, 9> kGridIconSizes{32, 48, 64, 80, 96, 128, 160, 192, 256};
@@ -290,10 +291,20 @@ namespace luciole {
     bool operator==(const FolderView&) const = default;
   };
 
+  struct TagFilter {
+    // Every listed tag must be present on an entry (AND semantics, matched case-insensitively).
+    std::vector<std::string> include;
+    // Show only entries that have no tags; mutually exclusive with `include`.
+    bool untaggedOnly = false;
+    bool active() const noexcept { return untaggedOnly || !include.empty(); }
+    bool operator==(const TagFilter&) const = default;
+  };
+
   struct FilterOptions {
     bool showHidden = false;
-    std::string text; // Literal substring of the display name, folded and normalized.
+    std::string text; // Display-name substring, optionally with tag:/-tag: terms.
     bool showBackups = true;
+    TagFilter tags{};
     bool operator==(const FilterOptions&) const = default;
   };
 } // namespace luciole

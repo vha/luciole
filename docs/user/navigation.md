@@ -27,7 +27,11 @@ By default, typing while browsing starts a recursive filename search rooted in t
 
 Click the field next to the location bar or press `Ctrl+F` to use the same scope. Click the icon at the start of the field, or press `Ctrl+F` again, to switch the scope for the current pane. Clear the query or press `Escape` to return to the folder listing.
 
-Hidden-file and backup-file visibility still apply. Search covers names only; there is no content search or index.
+Hidden-file and backup-file visibility still apply. Search covers filenames and file tags (`user.xdg.tags`); there is no content search or index.
+
+Click the tag button at the end of the search field to filter by existing tags in the current folder or to show only **Untagged** items. Active tag filters appear as chips above the file list and can be combined with each other or with a filename query; click a chip or press `Escape` to clear them.
+
+You can also type tag terms directly into the search or filter field: `tag:name`, comma-separated `tag:one,two`, quoted `tag:"two words"`, negated `-tag:name`, any tag (`tag:*`), or untagged (`-tag:*`).
 
 Right-click a single search or filter result and choose **Show in Containing Folder** to leave the query, open its folder and select the item. This also works when the item is already in the current folder.
 

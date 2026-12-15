@@ -9,6 +9,7 @@
 #include "config/keybinds.h"
 #include "config/settings.h"
 #include "core/input/key_symbols.h"
+#include "fs/tag_filter.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/scene/input_dispatcher.h"
@@ -131,7 +132,7 @@ std::unique_ptr<Flex> LocationBarController::buildSearchArea() {
        .minWidth = 220.0F,
        .maxWidth = 220.0F,
        .height = Style::controlHeight,
-       .configure = [](Flex& area) { area.setPadding(0.0F, 0.0F, 0.0F, Style::spaceXs); }},
+       .configure = [](Flex& area) { area.setPadding(0.0F, Style::spaceXs, 0.0F, Style::spaceXs); }},
       ui::button(
           {.out = &m_scopeButton,
            .glyph = "search",
@@ -173,9 +174,69 @@ std::unique_ptr<Flex> LocationBarController::buildSearchArea() {
                  });
                  input.setOnFocusLoss([this] { m_page.requestSync(); });
                }}
+      ),
+      ui::button(
+          {.out = &m_tagFilterButton,
+           .glyph = "tag",
+           .glyphSize = Style::baseGlyphSize,
+           .controlHeight = Style::controlHeightSm,
+           .variant = ButtonVariant::Ghost,
+           .tooltip = i18n::tr("location.tags.tooltip"),
+           .paddingH = Style::spaceXs,
+           .onClick = [this] { m_menus.openTagFilterMenu(sceneRect(*m_tagFilterButton)); },
+           .configure = [](Button& button) { button.inputArea()->setFocusable(false); }}
       )
   );
   return searchArea;
+}
+
+std::unique_ptr<Flex> LocationBarController::buildTagFilterBar() {
+  auto chipsScroll = ui::scrollView(
+      {.orientation = ScrollOrientation::Horizontal,
+       .scrollbarVisible = false,
+       .viewportPaddingH = 0.0F,
+       .viewportPaddingV = 0.0F,
+       .fillWidth = true,
+       .fillHeight = true,
+       .height = Style::controlHeightSm,
+       .flexGrow = 1.0F}
+  );
+  chipsScroll->content()->setDirection(FlexDirection::Horizontal);
+  chipsScroll->content()->addChild(
+      ui::row(
+          {.out = &m_tagFilterChips,
+           .align = FlexAlign::Center,
+           .gap = Style::spaceXs,
+           .height = Style::controlHeightSm}
+      )
+  );
+  return ui::row(
+      {.out = &m_tagFilterBar,
+       .align = FlexAlign::Center,
+       .gap = Style::spaceXs,
+       .visible = false,
+       .participatesInLayout = false,
+       .configure = [](Flex& bar) { bar.setPadding(0.0F, Style::spaceXs, Style::spaceXs, Style::spaceXs); }},
+      std::move(chipsScroll),
+      ui::button(
+          {.text = i18n::tr("location.tags.clear-short"),
+           .glyph = "x",
+           .fontSize = Style::fontSizeCaption,
+           .glyphSize = 14.0F,
+           .controlHeight = Style::controlHeightSm,
+           .variant = ButtonVariant::Ghost,
+           .tooltip = i18n::tr("location.tags.clear"),
+           .paddingH = Style::spaceSm,
+           .onClick =
+               [this] {
+                 m_page.resetFileView();
+                 m_page.browser().clearTagFilter();
+                 m_page.focusFileList();
+                 m_page.requestSync();
+               },
+           .configure = [](Button& button) { button.inputArea()->setFocusable(false); }}
+      )
+  );
 }
 
 void LocationBarController::buildCompletion(Node& toolbar) {
@@ -336,6 +397,15 @@ bool LocationBarController::escapeKey(const KeyboardEvent& event) {
     closeFilter();
     return true;
   }
+  if (m_page.browser().tagFilter().active()
+      && luciole::keybindMatches(luciole::KeybindCommand::Cancel, event.sym, event.modifiers)
+      && !m_editingLocation) {
+    m_page.resetFileView();
+    m_page.browser().clearTagFilter();
+    m_page.focusFileList();
+    m_page.requestSync();
+    return true;
+  }
   return false;
 }
 
@@ -407,6 +477,26 @@ void LocationBarController::sync() {
   if (!m_filterInput->composing() && m_filterInput->value() != m_page.browser().searchQuery()) {
     m_filterInput->setValue(m_page.browser().searchQuery());
   }
+  const auto& browserLocation = m_page.browser().model().snapshot().location;
+  const auto& tagFilter = m_page.browser().tagFilter();
+  const bool queryHasTags = luciole::parseSearchQuery(m_page.browser().searchQuery()).hasTagTerms();
+  const bool tagsActive = tagFilter.active() || queryHasTags;
+  const bool tagsSupported = tagsActive || (browserLocation && browserLocation->nativePath().has_value());
+  m_tagFilterButton->setEnabled(tagsSupported);
+  m_tagFilterButton->setGlyph(tagsActive ? "tag-filled" : "tag");
+  m_tagFilterButton->setVariant(tagsActive ? ButtonVariant::Secondary : ButtonVariant::Ghost);
+  if (!tagsSupported) {
+    m_tagFilterButton->setTooltip(i18n::tr("location.tags.unavailable"));
+  } else if (tagFilter.untaggedOnly) {
+    m_tagFilterButton->setTooltip(i18n::tr("location.tags.untagged-active-tooltip"));
+  } else if (!tagFilter.include.empty()) {
+    m_tagFilterButton->setTooltip(
+        i18n::tr("location.tags.active-tooltip", "tags", luciole::formatTagList(tagFilter.include))
+    );
+  } else {
+    m_tagFilterButton->setTooltip(i18n::tr("location.tags.tooltip"));
+  }
+  syncTagFilterBar();
   // Fields are borderless pills on the chrome; only focus and errors draw an outline.
   if (m_page.dispatcher().focusedArea() == m_filterInput->inputArea()) {
     m_searchArea->setBorder(focusRingColorSpec(), Style::focusRingWidth);
@@ -466,7 +556,7 @@ void LocationBarController::syncAdministrator() {
 
 void LocationBarController::prepareLayout() {
   syncAdministrator();
-  const float searchWidth = std::clamp(static_cast<float>(m_page.surface().width()) * 0.22F, 148.0F, 220.0F);
+  const float searchWidth = std::clamp(static_cast<float>(m_page.surface().width()) * 0.24F, 168.0F, 256.0F);
   m_searchArea->setMinWidth(searchWidth);
   m_searchArea->setMaxWidth(searchWidth);
   if (m_breadcrumbsDirty && m_breadcrumbScroll->visible()) {
@@ -899,4 +989,94 @@ void LocationBarController::closeFilter() {
   m_filterInput->setValue({});
   m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
   m_page.requestSync();
+}
+
+void LocationBarController::syncTagFilterBar() {
+  if (m_tagFilterBar == nullptr || m_tagFilterChips == nullptr) {
+    return;
+  }
+  const auto& tagFilter = m_page.browser().tagFilter();
+  const bool active = tagFilter.active();
+  m_tagFilterBar->setVisible(active);
+  m_tagFilterBar->setParticipatesInLayout(active);
+  if (!active) {
+    return;
+  }
+  if (m_tagFilterBarBuilt && m_renderedTagFilter == tagFilter) {
+    return;
+  }
+  while (!m_tagFilterChips->children().empty()) {
+    (void)m_tagFilterChips->removeChild(m_tagFilterChips->children().back().get());
+  }
+  if (tagFilter.untaggedOnly) {
+    m_tagFilterChips->addChild(
+        ui::button(
+            {.text = i18n::tr("location.tags.untagged") + " ×",
+             .glyph = "tag-off",
+             .fontSize = Style::fontSizeCaption,
+             .glyphSize = 14.0F,
+             .controlHeight = Style::controlHeightSm,
+             .variant = ButtonVariant::Secondary,
+             .tooltip = i18n::tr("location.tags.remove-untagged-tooltip"),
+             .paddingH = Style::spaceSm,
+             .onClick =
+                 [this] {
+                   m_page.resetFileView();
+                   m_page.browser().setUntaggedFilter(false);
+                   m_page.focusFileList();
+                   m_page.requestSync();
+                 },
+             .configure =
+                 [](Button& button) {
+                   if (auto* label = button.label()) {
+                     label->setUseMarkup(false);
+                   }
+                   button.inputArea()->setFocusable(false);
+                 }}
+        )
+    );
+  } else {
+    for (const auto& tag : tagFilter.include) {
+      m_tagFilterChips->addChild(
+          ui::button(
+              {.text = tag + " ×",
+               .glyph = "tag",
+               .fontSize = Style::fontSizeCaption,
+               .glyphSize = 14.0F,
+               .controlHeight = Style::controlHeightSm,
+               .variant = ButtonVariant::Secondary,
+               .tooltip = i18n::tr("location.tags.remove-tooltip", "tag", tag),
+               .paddingH = Style::spaceSm,
+               .onClick =
+                   [this, tag] {
+                     m_page.resetFileView();
+                     m_page.browser().toggleTagFilter(tag);
+                     m_page.focusFileList();
+                     m_page.requestSync();
+                   },
+               .configure =
+                   [](Button& button) {
+                     if (auto* label = button.label()) {
+                       label->setUseMarkup(false);
+                     }
+                     button.inputArea()->setFocusable(false);
+                   }}
+          )
+      );
+    }
+    auto addChip = ui::button(
+        {.glyph = "plus",
+         .glyphSize = 14.0F,
+         .controlHeight = Style::controlHeightSm,
+         .variant = ButtonVariant::Ghost,
+         .tooltip = i18n::tr("location.tags.add-tooltip"),
+         .paddingH = Style::spaceXs,
+         .configure = [](Button& button) { button.inputArea()->setFocusable(false); }}
+    );
+    Button* addButton = addChip.get();
+    addButton->setOnClick([this, addButton] { m_menus.openTagFilterMenu(sceneRect(*addButton)); });
+    m_tagFilterChips->addChild(std::move(addChip));
+  }
+  m_renderedTagFilter = tagFilter;
+  m_tagFilterBarBuilt = true;
 }

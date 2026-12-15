@@ -1142,10 +1142,10 @@
       "trashed-item": "Restore this item before opening it."
     },
     "search": {
-      "filter-hint": "Filter names in the current folder only",
+      "filter-hint": "Filter names or tag:name in the current folder",
       "filter-placeholder": "Filter files…",
       "filter-tooltip": "Filtering the current folder: click to search subfolders",
-      "recursive-hint": "Search names in this folder and all subfolders",
+      "recursive-hint": "Search names or tag:name in this folder and all subfolders",
       "recursive-placeholder": "Search files…",
       "recursive-tooltip": "Searching subfolders: click to filter the current folder only"
     },
@@ -1157,6 +1157,20 @@
       "more-hint": "Arrow keys for more matches",
       "more-matches": "More matches; type to narrow",
       "unavailable": "Folder suggestions unavailable"
+    },
+    "tags": {
+      "active-tooltip": "Filtering by tags: {tags}",
+      "add-tooltip": "Add tag filter",
+      "clear": "Clear Tag Filter",
+      "clear-short": "Clear",
+      "none": "No tags in this folder",
+      "reading": "Reading tags…",
+      "remove-tooltip": "Remove tag filter: {tag}",
+      "remove-untagged-tooltip": "Remove untagged filter",
+      "tooltip": "Filter by tags",
+      "unavailable": "Tags are only available in local folders",
+      "untagged": "Untagged",
+      "untagged-active-tooltip": "Showing untagged items only"
     },
     "title": {
       "home": "Home",
@@ -2593,6 +2607,13 @@
       "in-files": "{size} in files",
       "reading": "reading file sizes…",
       "unknown": "file size unknown"
+    },
+    "tags": {
+      "active": "Tags: {tags}",
+      "no-match": "No files or folders have the tags {tags}.",
+      "no-results": "No matching items",
+      "no-untagged": "Every visible item in this folder has at least one tag.",
+      "untagged": "Untagged"
     },
     "typeahead": {
       "select": "Select: {text}"

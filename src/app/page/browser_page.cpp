@@ -2746,6 +2746,7 @@ void BrowserPage::syncBrowser() {
     m_viewAnchor.reset();
   }
   m_locationBar.sync();
+  m_menuController.refreshTagFilterMenu();
   m_list->setCellHeight(gridHeight());
   m_list->setMinCellWidth(luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).minWidth);
   m_gridAdapter.setGridIconSize(gridIconSize());
@@ -3399,7 +3400,7 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
        .gap = Style::spaceXs,
        .padding = Style::spaceSm,
        .flexGrow = 1.0F},
-      m_detailsHeader.buildHeader(), m_statusBar.buildNotice(),
+      m_locationBar.buildTagFilterBar(), m_detailsHeader.buildHeader(), m_statusBar.buildNotice(),
       ui::virtualGridView(
           {.out = &m_list,
            .columns = 1,

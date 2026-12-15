@@ -2,6 +2,7 @@
 
 #include "browser/path_completion.h"
 #include "fs/location.h"
+#include "model/directory_options.h"
 #include "render/scene/input_area.h"
 
 #include <chrono>
@@ -38,6 +39,7 @@ public:
   // Scene: the breadcrumb and location field, the search field, and the completion dropdown on `toolbar`.
   std::unique_ptr<Flex> buildLocationArea();
   std::unique_ptr<Flex> buildSearchArea();
+  std::unique_ptr<Flex> buildTagFilterBar();
   void buildCompletion(Node& toolbar);
 
   // True while the location is edited as text.
@@ -124,6 +126,7 @@ private:
   void changeNameFilter(const std::string& text);
   void closeFilter();
   void focusResults();
+  void syncTagFilterBar();
 
   PageContext& m_page;
   WaylandConnection& m_connection;
@@ -132,7 +135,12 @@ private:
   Input* m_location = nullptr;
   Input* m_filterInput = nullptr;
   Button* m_scopeButton = nullptr;
+  Button* m_tagFilterButton = nullptr;
   Flex* m_searchArea = nullptr;
+  Flex* m_tagFilterBar = nullptr;
+  Flex* m_tagFilterChips = nullptr;
+  luciole::TagFilter m_renderedTagFilter;
+  bool m_tagFilterBarBuilt = false;
   Flex* m_locationArea = nullptr;
   ScrollView* m_breadcrumbScroll = nullptr;
   Flex* m_breadcrumbs = nullptr;

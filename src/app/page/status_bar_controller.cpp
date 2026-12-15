@@ -7,6 +7,7 @@
 #include "browser/browser_controller.h"
 #include "browser/places.h"
 #include "fs/gio_ptr.h"
+#include "fs/tag_filter.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/animation/animation_manager.h"
@@ -146,6 +147,15 @@ void StatusBarController::sync(bool miller) {
     status += status.empty() ? "" : " · ";
     status += part;
   };
+  const auto& tagFilter = m_page.browser().tagFilter();
+  const auto tagSummary = [&] -> std::string {
+    if (!tagFilter.active()) {
+      return {};
+    }
+    return tagFilter.untaggedOnly
+        ? i18n::tr("status-bar.tags.untagged")
+        : i18n::tr("status-bar.tags.active", "tags", luciole::formatTagList(tagFilter.include));
+  };
   // The idle folder count stays hidden unless the setting keeps the pill visible.
   bool needed = true;
   if (!m_actionError.empty()) {
@@ -172,6 +182,13 @@ void StatusBarController::sync(bool miller) {
     if (const auto skipped = m_page.browser().skippedSearchFolders(); skipped != 0) {
       status += " · " + i18n::trp("status-bar.search.unsearched", static_cast<long>(skipped));
     }
+    if (tagFilter.active()) {
+      append(tagSummary());
+    }
+  } else if (tagFilter.active()) {
+    status = loading ? i18n::tr("status-bar.folder.loading") + " · " : std::string{};
+    status += i18n::trp("status-bar.search.results", static_cast<long>(model.rows().size()));
+    append(tagSummary());
   } else if (loading) {
     status = snapshot.location && snapshot.location->isNetworkDiscovery() ? i18n::tr("status-bar.network.finding")
                                                                           : i18n::tr("status-bar.folder.loading");
@@ -271,6 +288,14 @@ void StatusBarController::sync(bool miller) {
     if (const auto& query = m_page.browser().searchQuery(); !query.empty()) {
       return {
           "search", i18n::tr("status-bar.search.no-results"), i18n::tr("status-bar.search.no-match", "query", query)
+      };
+    }
+    if (tagFilter.active()) {
+      return {
+          "tag-off", i18n::tr("status-bar.tags.no-results"),
+          tagFilter.untaggedOnly
+              ? i18n::tr("status-bar.tags.no-untagged")
+              : i18n::tr("status-bar.tags.no-match", "tags", luciole::formatTagList(tagFilter.include))
       };
     }
     if (snapshot.entries.empty()) {

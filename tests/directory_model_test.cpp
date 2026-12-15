@@ -884,6 +884,85 @@ namespace {
     rows(model, {8, 9, 10});
   }
 
+  void testTagFiltering() {
+    auto zero = entry(1, "alpha.txt");
+    zero.setFileTags("00");
+    auto both = entry(2, "alpine.txt");
+    both.setFileTags("00, keep");
+    auto similar = entry(3, "beta.txt");
+    similar.setFileTags("001, CAFÉ");
+    auto untagged = entry(4, "gamma.txt");
+    auto folder = entry(5, "notes", luciole::FileType::Directory);
+    folder.setFileTags("keep, to review");
+
+    DirectoryModel model;
+    model.applySnapshot(snapshot({zero, both, similar, untagged, folder}));
+    rows(model, {5, 1, 2, 3, 4});
+
+    model.setFilter({.text = {}, .tags = {.include = {"00"}}});
+    rows(model, {1, 2});
+
+    model.setFilter({.text = {}, .tags = {.include = {"00", "KEEP"}}});
+    rows(model, {2});
+
+    model.setFilter({.text = {}, .tags = {.include = {}, .untaggedOnly = true}});
+    rows(model, {4});
+
+    // Widening / clearing restores the full sorted order.
+    model.setFilter({});
+    rows(model, {5, 1, 2, 3, 4});
+
+    // Inline tag:/-tag: queries in FilterOptions::text.
+    model.setFilter({.text = "tag:00"});
+    rows(model, {1, 2});
+    model.setFilter({.text = "tag:00 -tag:keep"});
+    rows(model, {1});
+    model.setFilter({.text = "alp tag:00"});
+    rows(model, {1, 2});
+    model.setFilter({.text = "alpine tag:00"});
+    rows(model, {2});
+    model.setFilter({.text = "tag:\"to review\""});
+    rows(model, {5});
+    model.setFilter({.text = "tag:café"});
+    rows(model, {3});
+    model.setFilter({.text = "-tag:*"});
+    rows(model, {4});
+    model.setFilter({.text = "tag:*"});
+    rows(model, {5, 1, 2, 3});
+    model.setFilter({});
+    rows(model, {5, 1, 2, 3, 4});
+
+    // Catalogue withFacts updates must re-evaluate tag filters instead of hitting the fast path.
+    luciole::BrowseCatalogue catalogue;
+    catalogue.folder = std::make_shared<const Location>(Location::fromPath("/tmp/luciole-model-fixture"));
+    const std::vector<std::string> names{"first.txt", "second.txt"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      catalogue.items.push_back(
+          {.id = i + 10,
+           .offset = static_cast<std::uint32_t>(catalogue.names.size()),
+           .length = static_cast<std::uint16_t>(names[i].size()),
+           .type = luciole::FileType::Regular}
+      );
+      catalogue.names.append(names[i]);
+      catalogue.names.push_back('\0');
+    }
+    auto data = snapshot({});
+    data.entries = luciole::DirectoryEntries(std::move(catalogue));
+    const auto retained = data.entries;
+    DirectoryModel catalogueModel;
+    TEST_CHECK(catalogueModel.applySnapshot(data));
+    catalogueModel.setFilter({.text = {}, .tags = {.include = {"00"}}});
+    rows(catalogueModel, {});
+
+    auto knownFirst = entry(10, "first.txt");
+    knownFirst.setFileTags("00");
+    auto knownSecond = entry(11, "second.txt");
+    data.generation = 2;
+    data.entries = retained.withFacts({{0, knownFirst}, {1, knownSecond}});
+    TEST_CHECK(catalogueModel.applySnapshot(data));
+    rows(catalogueModel, {10});
+  }
+
   void testSelectionAndAnchors() {
     DirectoryModel model;
     model.applySnapshot(snapshot({entry(1, "a"), entry(2, "b"), entry(3, "c"), entry(4, "d")}));
@@ -1252,6 +1331,7 @@ int main() {
     testTypeSort();
     testSelectionSummary();
     testFiltering();
+    testTagFiltering();
     testBackupVisibility();
     testSelectionAndAnchors();
     testBulkSelection();

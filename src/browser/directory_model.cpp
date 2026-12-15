@@ -6,6 +6,7 @@
 #include "browser/selection_tools.h"
 #include "fs/file_visibility.h"
 #include "fs/name_matching.h"
+#include "fs/tag_filter.h"
 #include "i18n/i18n.h"
 
 #include <algorithm>
@@ -54,7 +55,8 @@ bool luciole::DirectoryModel::applySnapshot(
       && parents == m_treeParents
       && preserveRootOrder == m_preserveRootOrder
       && (!m_groupingEnabled || m_sort.grouping == Grouping::None)
-      && (m_sort.field == SortField::Name || m_sort.field == SortField::Location)) {
+      && (m_sort.field == SortField::Name || m_sort.field == SortField::Location)
+      && !hasTagFilter()) {
     m_snapshot = std::move(snapshot);
     reconcileSelection();
     notify();
@@ -186,7 +188,8 @@ void luciole::DirectoryModel::setFilter(FilterOptions options) {
   if (m_filter == options) {
     return;
   }
-  m_filterKey = foldedDisplayText(options.text);
+  m_parsedQuery = parseSearchQuery(options.text);
+  m_foldedIncludeTags = foldTagNames(options.tags.include);
   m_filter = std::move(options);
   rebuildProjection(false);
   notify();
@@ -455,17 +458,35 @@ void luciole::DirectoryModel::setSingleSelection(bool single) {
 }
 
 void luciole::DirectoryModel::rebuildProjection(bool resort) {
+  const auto sortedParsed = parseSearchQuery(m_sortedFilter.text);
   // A wider filter can admit entries absent from the cached order.
   resort = resort
       || m_entryFilter
       || (m_filter.showHidden && !m_sortedFilter.showHidden)
       || (m_filter.showBackups && !m_sortedFilter.showBackups)
-      || !m_filterKey.contains(foldedDisplayText(m_sortedFilter.text));
+      || m_filter.tags != m_sortedFilter.tags
+      || m_parsedQuery.hasTagTerms()
+      || sortedParsed.hasTagTerms()
+      || !m_parsedQuery.nameText.contains(sortedParsed.nameText);
   const auto matches = [this](std::size_t source, const EntryBrief& entry) {
-    return (!entry.hidden || m_filter.showHidden)
-        && (m_filter.showBackups || !isEditorBackup(entry.name, entry.type))
-        && (m_filterKey.empty() || filterText(source).contains(m_filterKey))
-        && (!m_entryFilter || m_entryFilter(entry, m_snapshot.entries.known(source)));
+    if ((entry.hidden && !m_filter.showHidden) || (!m_filter.showBackups && isEditorBackup(entry.name, entry.type))) {
+      return false;
+    }
+    if (!m_parsedQuery.nameText.empty() && !filterText(source).contains(m_parsedQuery.nameText)) {
+      return false;
+    }
+    if (hasTagFilter()) {
+      const auto* known = m_snapshot.entries.known(source);
+      if (known == nullptr
+          || known->metadataPending
+          || (!known->metadataFailed && (known->queriedDetails & EntryDetails::Tags) == 0)
+          || !matchesTagConstraints(
+              known->fileTags(), m_foldedIncludeTags, m_filter.tags.untaggedOnly, m_parsedQuery
+          )) {
+        return false;
+      }
+    }
+    return !m_entryFilter || m_entryFilter(entry, m_snapshot.entries.known(source));
   };
   m_rows.clear();
   m_rowBySource.assign(m_snapshot.entries.size(), kNoRow);

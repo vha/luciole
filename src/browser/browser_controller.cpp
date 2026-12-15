@@ -4,6 +4,9 @@
 #include "browser/folder_views.h"
 #include "browser/location_presentation.h"
 #include "fs/file_query.h"
+#include "fs/file_visibility.h"
+#include "fs/name_matching.h"
+#include "fs/tag_filter.h"
 #include "i18n/i18n.h"
 
 #include <algorithm>
@@ -61,7 +64,7 @@ luciole::BrowserController::BrowserController(
   m_defaultSort = sort;
   m_model.setSort(sort);
   m_sortingBySize = sort.field == SortField::Size;
-  m_model.setFilter({.showHidden = showHidden, .text = {}, .showBackups = showBackups});
+  m_model.setFilter({.showHidden = showHidden, .text = {}, .showBackups = showBackups, .tags = {}});
   m_folderItemRules = folderItemRules();
   m_model.setChangedCallback([this] {
     if (m_model.grouping() == Grouping::Modified && m_groupDateTimer == 0) {
@@ -239,6 +242,7 @@ void luciole::BrowserController::saveVisit() {
   }
   auto& visit = m_history[m_historyIndex];
   visit.query = m_query;
+  visit.tagFilter = m_tagFilter;
   if (m_captureViewport) {
     visit.viewport = m_captureViewport();
   }
@@ -270,11 +274,14 @@ void luciole::BrowserController::loadVisit() {
   ++m_visitSerial;
   m_message.clear();
   m_query = query;
+  m_tagFilter = m_history[m_historyIndex].tagFilter;
+  m_tagsRequested = false;
   m_searchComposing = false;
   m_searchActive = false;
   advanceContext();
   m_switchingSources = true;
   m_search.cancel();
+  updateMetadataPolicy();
   m_switchingSources = false;
   if (query.empty() || !m_searchRecursive) {
     m_session.open(destination);
@@ -282,7 +289,10 @@ void luciole::BrowserController::loadVisit() {
     // Browse metadata continues loading independently of the search projection.
     m_session.open(destination);
     m_searchActive = true;
-    m_search.start(destination, query, m_model.filter().showHidden, m_model.filter().showBackups);
+    m_search.start(
+        destination, query, m_model.filter().showHidden, m_model.filter().showBackups, m_tagFilter.include,
+        m_tagFilter.untaggedOnly
+    );
   }
 }
 void luciole::BrowserController::open(const Location& location) {
@@ -293,8 +303,10 @@ void luciole::BrowserController::open(const Location& location) {
   if (!m_history.empty() && m_history[m_historyIndex].location == destination) {
     m_restoring = false;
     m_restoredViewport.reset();
-    if (!m_query.empty()) {
+    if (!m_query.empty() || m_tagFilter.active()) {
       m_query.clear();
+      m_tagFilter = {};
+      m_tagsRequested = false;
       m_searchActive = false;
       m_searchComposing = false;
       advanceContext();
@@ -307,7 +319,7 @@ void luciole::BrowserController::open(const Location& location) {
   if (!m_history.empty()) {
     m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_historyIndex + 1), m_history.end());
   }
-  m_history.push_back({destination, {}, m_defaults, {}, {}, {}, {}});
+  m_history.push_back({destination, {}, {}, m_defaults, {}, {}, {}, {}});
   if (m_history.size() > 128) {
     m_history.erase(m_history.begin());
   }
@@ -502,7 +514,139 @@ void luciole::BrowserController::setSearchRecursive(bool recursive) {
 void luciole::BrowserController::applyQueryFilter() {
   auto filter = m_model.filter();
   filter.text = m_searchRecursive ? std::string{} : m_query;
+  filter.tags = m_searchActive ? TagFilter{} : m_tagFilter;
   m_model.setFilter(std::move(filter));
+}
+
+void luciole::BrowserController::setTagFilter(TagFilter filter) {
+  if (filter.untaggedOnly) {
+    filter.include.clear();
+  } else {
+    std::vector<std::string> normalized;
+    std::unordered_set<std::string> seen;
+    normalized.reserve(filter.include.size());
+    for (auto& raw : filter.include) {
+      const auto first = raw.find_first_not_of(" \t\n\r");
+      if (first == std::string::npos) {
+        continue;
+      }
+      auto trimmed = raw.substr(first, raw.find_last_not_of(" \t\n\r") - first + 1);
+      auto folded = foldedDisplayText(trimmed);
+      if (seen.insert(std::move(folded)).second) {
+        normalized.push_back(std::move(trimmed));
+      }
+    }
+    filter.include = std::move(normalized);
+  }
+  if (filter == m_tagFilter) {
+    return;
+  }
+  const bool searchRunning = m_searchActive || m_searchPending;
+  m_restoring = false;
+  m_restoredViewport.reset();
+  advanceContext();
+  m_tagFilter = std::move(filter);
+  m_message.clear();
+  if (searchRunning) {
+    startSearch();
+  } else {
+    applyQueryFilter();
+    updateMetadataPolicy();
+  }
+}
+
+void luciole::BrowserController::toggleTagFilter(const std::string& tag) {
+  const auto first = tag.find_first_not_of(" \t\n\r");
+  if (first == std::string::npos) {
+    return;
+  }
+  auto trimmed = tag.substr(first, tag.find_last_not_of(" \t\n\r") - first + 1);
+  const auto targetFolded = foldedDisplayText(trimmed);
+  auto next = m_tagFilter;
+  next.untaggedOnly = false;
+  const auto existing = std::ranges::find_if(next.include, [&](const std::string& item) {
+    return foldedDisplayText(item) == targetFolded;
+  });
+  if (existing != next.include.end()) {
+    next.include.erase(existing);
+  } else {
+    next.include.push_back(std::move(trimmed));
+  }
+  setTagFilter(std::move(next));
+}
+
+void luciole::BrowserController::setUntaggedFilter(bool untagged) {
+  setTagFilter(TagFilter{.include = {}, .untaggedOnly = untagged});
+}
+
+void luciole::BrowserController::clearTagFilter() { setTagFilter({}); }
+
+void luciole::BrowserController::requestAllTags() {
+  if (m_tagsRequested) {
+    return;
+  }
+  m_tagsRequested = true;
+  updateMetadataPolicy();
+}
+
+luciole::FolderTagSummary luciole::BrowserController::availableTags() const {
+  FolderTagSummary summary;
+  const auto& snapshot = m_model.snapshot();
+  if (snapshot.entries.isCatalogue() || (snapshot.status == DirectoryStatus::Loading && snapshot.entries.empty())) {
+    summary.loading = true;
+    return summary;
+  }
+  struct Bucket {
+    std::string name;
+    std::size_t count = 0;
+  };
+  std::unordered_map<std::string, Bucket> buckets;
+  const bool showHidden = m_model.filter().showHidden;
+  const bool showBackups = m_model.filter().showBackups;
+  for (std::size_t source = 0; source < snapshot.entries.size(); ++source) {
+    const auto brief = snapshot.entries.brief(source);
+    if ((brief.hidden && !showHidden) || (!showBackups && isEditorBackup(brief.name, brief.type))) {
+      continue;
+    }
+    const auto* known = snapshot.entries.known(source);
+    if (known == nullptr
+        || known->metadataPending
+        || (!known->metadataFailed && (known->queriedDetails & EntryDetails::Tags) == 0)) {
+      summary.loading = true;
+      continue;
+    }
+    const auto tags = splitFileTags(known->fileTags());
+    if (tags.empty()) {
+      ++summary.untagged;
+      continue;
+    }
+    std::unordered_set<std::string> entrySeen;
+    for (const auto rawTag : tags) {
+      std::string display(rawTag);
+      auto folded = foldedDisplayText(display);
+      if (!entrySeen.insert(folded).second) {
+        continue;
+      }
+      const auto [it, inserted] = buckets.try_emplace(std::move(folded), Bucket{std::move(display), 0});
+      ++it->second.count;
+    }
+  }
+  struct SortItem {
+    FolderTagCount item;
+    std::string key;
+  };
+  std::vector<SortItem> sorted;
+  sorted.reserve(buckets.size());
+  for (auto& [folded, bucket] : buckets) {
+    const GString collateKey(g_utf8_collate_key_for_filename(folded.c_str(), -1));
+    sorted.push_back({{std::move(bucket.name), bucket.count}, collateKey.get()});
+  }
+  std::ranges::sort(sorted, {}, &SortItem::key);
+  summary.tags.reserve(sorted.size());
+  for (auto& item : sorted) {
+    summary.tags.push_back(std::move(item.item));
+  }
+  return summary;
 }
 
 void luciole::BrowserController::cancelSearchTimeout() {
@@ -543,7 +687,10 @@ void luciole::BrowserController::startSearch() {
     return;
   }
   m_searchActive = true;
-  m_search.start(*m_session.snapshot().location, m_query, m_model.filter().showHidden, m_model.filter().showBackups);
+  m_search.start(
+      *m_session.snapshot().location, m_query, m_model.filter().showHidden, m_model.filter().showBackups,
+      m_tagFilter.include, m_tagFilter.untaggedOnly
+  );
 }
 
 void luciole::BrowserController::publishPendingSearch() {
@@ -637,8 +784,11 @@ void luciole::BrowserController::updateMetadataPolicy() {
   const bool bulk = m_restoreBulkMetadata || std::ranges::any_of(m_pendingMetadata, [](const PendingMetadata& request) {
                       return request.ids.size() > 512;
                     });
+  const bool needsTags =
+      m_tagsRequested || m_tagFilter.active() || (!m_searchRecursive && parseSearchQuery(m_query).hasTagTerms());
   m_session.setCatalogueEnabled(
       !m_tree
+      && !needsTags
       && m_model.sort().field == SortField::Name
       && m_model.grouping() == Grouping::None
       && m_model.selection().selected.size() <= 512
@@ -1313,7 +1463,12 @@ void luciole::BrowserController::duplicateFrom(BrowserController& source) {
   m_historyIndex = source.m_historyIndex;
   m_publishing = true;
   m_model.setSort(source.m_model.sort());
-  m_model.setFilter({source.m_model.filter().showHidden, {}, source.m_model.filter().showBackups});
+  m_model.setFilter(
+      {.showHidden = source.m_model.filter().showHidden,
+       .text = {},
+       .showBackups = source.m_model.filter().showBackups,
+       .tags = {}}
+  );
   m_publishing = false;
   if (!m_history.empty()) {
     loadVisit();

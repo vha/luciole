@@ -24,7 +24,15 @@ public:
       VideoMenuCallback videoMenu = {}
   );
   // Returns whether the video frame changed size or visibility.
-  bool setVideoFrame(Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused);
+  bool setVideoFrame(
+      Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused, double position = 0.0,
+      double duration = 0.0, bool sound = false
+  );
+  // Controls wired to the video preview overlay and keyboard shortcuts.
+  void setOnVideoSeek(
+      std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
+      std::function<void()> toggleSound = {}
+  );
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false

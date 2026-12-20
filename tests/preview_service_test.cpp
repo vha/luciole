@@ -85,6 +85,26 @@ namespace {
     wait([&] { return video.frame() && video.frame()->pixels != last->pixels; });
     video.clear();
 
+    // Seeking works while paused, reports duration/progress, and resumes cleanly after EOF.
+    video.show(&clip, {.autoplay = false, .loop = false});
+    wait([&] { return video.frame() != nullptr && video.duration() > 0.3; });
+    const auto startFrame = video.frame();
+    video.seek(0.75, true);
+    TEST_CHECK(video.progress() > 0.5);
+    wait([&] { return video.frame() && video.frame()->pixels != startFrame->pixels; });
+    const auto soughtFrame = video.frame();
+    video.seekBy(-10.0);
+    TEST_CHECK(video.position() < 0.05);
+    wait([&] { return video.frame() && video.frame()->pixels != soughtFrame->pixels; });
+    video.togglePause();
+    wait([&] { return video.paused(); });
+    const auto endedFrame = video.frame();
+    TEST_CHECK(endedFrame != nullptr);
+    video.seek(0.0, true);
+    TEST_CHECK(video.paused());
+    wait([&] { return video.frame() && video.frame()->pixels != endedFrame->pixels; });
+    video.clear();
+
     std::size_t changed = 0;
     std::shared_ptr<const luciole::VideoPreviewFrame> previous;
     video.setChangedCallback([&] {

@@ -2,6 +2,9 @@
 
 #include "browser/location_presentation.h"
 #include "browser/time_format.h"
+#include "config/keybinds.h"
+#include "core/input/key_modifiers.h"
+#include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fs/gio_ptr.h"
@@ -9,6 +12,7 @@
 #include "render/core/texture_manager.h"
 #include "render/scene/image_node.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/browser/preview_layout.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -17,6 +21,7 @@
 #include "ui/controls/folder_totals_view.h"
 #include "ui/controls/label.h"
 #include "ui/controls/selectable_label.h"
+#include "ui/controls/video_seek_bar.h"
 #include "ui/dialogs/dialog_chrome.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -42,35 +47,111 @@ namespace {
 
 class PreviewVideoImage final : public ImageNode {
 public:
-  PreviewVideoImage(std::function<void()> togglePlayback, FilePreviewView::VideoMenuCallback videoMenu) {
+  PreviewVideoImage(std::function<void()> togglePlayback, FilePreviewView::VideoMenuCallback videoMenu)
+      : m_togglePlayback(togglePlayback), m_videoMenu(videoMenu) {
     auto input = std::make_unique<InputArea>();
     m_input = input.get();
     input->setParticipatesInLayout(false);
     input->setCursorShape(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER);
-    input->setTooltip(i18n::tr("preview.video.pause"));
     input->setFocusable(true);
+    input->setRetainsFocusOnPointerRelease(true);
     input->setTabFocusKey("preview-video-playback");
     if (videoMenu) {
       input->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
     }
-    input->setOnClick([togglePlayback, videoMenu = std::move(videoMenu)](const InputArea::PointerData& pointer) {
+    input->setOnClick([this](const InputArea::PointerData& pointer) {
       if (pointer.button == BTN_LEFT) {
-        togglePlayback();
-      } else if (videoMenu) {
-        videoMenu(pointer.sceneX, pointer.sceneY, pointer.serial);
+        if (m_togglePlayback) {
+          m_togglePlayback();
+        }
+      } else if (m_videoMenu) {
+        m_videoMenu(pointer.sceneX, pointer.sceneY, pointer.serial);
       }
     });
-    input->setOnKeyDown([togglePlayback = std::move(togglePlayback)](const InputArea::KeyData& key) {
-      if (key.pressed && KeybindMatcher::matches(KeybindAction::Validate, key.sym, key.modifiers)) {
-        togglePlayback();
-      }
-    });
-    const auto refreshFocus = [this] {
-      setBorder(resolveColorSpec(colorSpecFromRole(ColorRole::Primary)), m_input->focused() ? 2.0F : 0.0F);
-    };
-    input->setOnFocusGain(refreshFocus);
-    input->setOnFocusLoss(refreshFocus);
+    const auto refresh = [this] { refreshState(); };
+    input->setOnFocusGain(refresh);
+    input->setOnFocusLoss(refresh);
+    input->setOnEnter([this](const InputArea::PointerData&) { refreshState(); });
+    input->setOnLeave(refresh);
+    input->setOnKeyboardModalityChange(refresh);
+
+    auto bar = std::make_unique<VideoSeekBar>();
+    m_bar = bar.get();
+    m_bar->setOnTogglePlayback(m_togglePlayback);
+    m_bar->setOnMenu(m_videoMenu);
+    m_bar->setOnHoverChanged(refresh);
+    m_bar->setOnFocusChanged(refresh);
+    m_bar->setOnRevealChanged([this](float reveal) { updateScrim(reveal); });
+
     addChild(std::move(input));
+    addChild(std::move(bar));
+  }
+
+  void setControls(
+      std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
+      std::function<void()> toggleSound
+  ) {
+    m_seek = seek;
+    m_seekBy = seekBy;
+    m_toggleSound = toggleSound;
+    m_bar->setOnSeek(std::move(seek));
+    m_bar->setOnSeekBy(std::move(seekBy));
+    m_bar->setOnToggleSound(std::move(toggleSound));
+  }
+
+  void setPlaybackState(double position, double duration, bool paused, bool sound) {
+    m_paused = paused;
+    m_bar->setPlaybackState(position, duration, paused, sound);
+  }
+
+  [[nodiscard]] bool focused() const noexcept {
+    return (m_input != nullptr && m_input->focused()) || (m_bar != nullptr && m_bar->focused());
+  }
+
+  // Handles seeking, play/pause, and mute while the video or its overlay controls have focus.
+  bool key(std::uint32_t sym, std::uint32_t modifiers) {
+    if (!focused()) {
+      return false;
+    }
+    const bool shiftOnly = modifiers == KeyMod::Shift;
+    const bool noMods = modifiers == 0;
+    const bool left = luciole::keybindMatches(luciole::KeybindCommand::MoveLeft, sym, modifiers)
+        || (shiftOnly && KeySymbol::isLeft(sym));
+    const bool right = luciole::keybindMatches(luciole::KeybindCommand::MoveRight, sym, modifiers)
+        || (shiftOnly && KeySymbol::isRight(sym));
+    if (left && m_seekBy) {
+      m_seekBy(shiftOnly ? -1.0 : -5.0);
+      return true;
+    }
+    if (right && m_seekBy) {
+      m_seekBy(shiftOnly ? 1.0 : 5.0);
+      return true;
+    }
+    if (noMods && KeySymbol::isPageDown(sym) && m_seekBy) {
+      m_seekBy(-10.0);
+      return true;
+    }
+    if (noMods && KeySymbol::isPageUp(sym) && m_seekBy) {
+      m_seekBy(10.0);
+      return true;
+    }
+    if (noMods && KeySymbol::isHome(sym) && m_seek) {
+      m_seek(0.0, true);
+      return true;
+    }
+    if (noMods && KeySymbol::isEnd(sym) && m_seek) {
+      m_seek(1.0, true);
+      return true;
+    }
+    if (KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers) && m_togglePlayback) {
+      m_togglePlayback();
+      return true;
+    }
+    if (noMods && (sym == XKB_KEY_m || sym == XKB_KEY_M) && m_toggleSound) {
+      m_toggleSound();
+      return true;
+    }
+    return false;
   }
 
   ~PreviewVideoImage() override {
@@ -85,6 +166,9 @@ public:
     }
     const bool shown = hasFrame();
     const bool sizeChanged = frame && m_frame && (frame->width != m_frame->width || frame->height != m_frame->height);
+    if (!frame && m_bar != nullptr) {
+      m_bar->resetHover();
+    }
     m_textures = &renderer.textureManager();
     m_frame = std::move(frame);
     upload();
@@ -93,12 +177,6 @@ public:
 
   bool hasFrame() const { return m_frame && m_texture.valid(); }
   const luciole::VideoPreviewFrame* frame() const { return hasFrame() ? m_frame.get() : nullptr; }
-  void setPaused(bool paused) {
-    if (paused != m_paused) {
-      m_paused = paused;
-      m_input->setTooltip(i18n::tr(paused ? "preview.video.play" : "preview.video.pause"));
-    }
-  }
 
   void fit(float width, float height) {
     const auto scale = std::min(width / m_frame->width, height / m_frame->height);
@@ -118,6 +196,40 @@ private:
       upload();
     }
     m_input->arrange(renderer, {0, 0, width(), height()});
+    m_bar->place(renderer, width(), height());
+    updateScrim(m_bar->reveal());
+  }
+
+  void refreshState() {
+    const bool kbFocus = focused() && InputDispatcher::keyboardModality();
+    const bool hovered = (m_input != nullptr && m_input->hovered()) || (m_bar != nullptr && m_bar->containsPointer());
+    const bool dragging = m_bar != nullptr && m_bar->dragging();
+    setBorder(resolveColorSpec(focusRingColorSpec()), kbFocus ? Style::focusRingWidth : 0.0F);
+    m_bar->setKeyboardFocused(kbFocus);
+    m_bar->setRevealed(hovered || dragging || kbFocus);
+  }
+
+  void updateScrim(float reveal) {
+    if (reveal <= 0.001F || height() <= 0.0F) {
+      setScrim(ImageScrim{});
+      return;
+    }
+    const float h = std::max(1.0F, height());
+    const float scrimHeight = std::min(h, std::max(56.0F, h * 0.36F));
+    const float start = std::clamp(1.0F - scrimHeight / h, 0.0F, 0.9F);
+    const float mid = start + (1.0F - start) * 0.52F;
+    const float alpha = std::clamp(reveal, 0.0F, 1.0F);
+    setScrim(
+        ImageScrim{
+            .direction = GradientDirection::Vertical,
+            .stops =
+                {GradientStop{0.0F, Color{0.0F, 0.0F, 0.0F, 0.0F}},
+                 GradientStop{start, Color{0.0F, 0.0F, 0.0F, 0.0F}},
+                 GradientStop{mid, Color{0.0F, 0.0F, 0.0F, 0.28F * alpha}},
+                 GradientStop{1.0F, Color{0.0F, 0.0F, 0.0F, 0.72F * alpha}}},
+            .enabled = true,
+        }
+    );
   }
 
   void doInvalidateGpuResources(Renderer&) override {
@@ -148,6 +260,12 @@ private:
 
   TextureManager* m_textures = nullptr;
   InputArea* m_input = nullptr;
+  VideoSeekBar* m_bar = nullptr;
+  std::function<void()> m_togglePlayback;
+  FilePreviewView::VideoMenuCallback m_videoMenu;
+  std::function<void(double, bool)> m_seek;
+  std::function<void(double)> m_seekBy;
+  std::function<void()> m_toggleSound;
   bool m_paused = false;
   TextureHandle m_texture;
   LayoutSize m_size{};
@@ -503,7 +621,9 @@ void FilePreviewView::sync(
 }
 
 bool FilePreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
-  return visible() && m_page->visible() && m_text->selectionKey(sym, modifiers);
+  return visible()
+      && ((m_page->visible() && m_text->selectionKey(sym, modifiers))
+          || (m_videoImage && m_videoImage->visible() && m_videoImage->key(sym, modifiers)));
 }
 
 void FilePreviewView::updateTextHighlights() {
@@ -542,12 +662,21 @@ void FilePreviewView::updateTextHighlights() {
 bool FilePreviewView::showsImage() const { return m_stage->visible() && m_image->visible(); }
 void FilePreviewView::clear(Renderer& renderer) { m_image->releaseFile(renderer); }
 
+void FilePreviewView::setOnVideoSeek(
+    std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
+    std::function<void()> toggleSound
+) {
+  if (m_videoImage) {
+    m_videoImage->setControls(std::move(seek), std::move(seekBy), std::move(toggleSound));
+  }
+}
 bool FilePreviewView::setVideoFrame(
-    Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused
+    Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused, double position,
+    double duration, bool sound
 ) {
   if (!m_videoImage) {
     return false;
   }
-  m_videoImage->setPaused(paused);
+  m_videoImage->setPlaybackState(position, duration, paused, sound);
   return m_videoImage->setFrame(renderer, std::move(frame));
 }

@@ -1263,9 +1263,6 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
     m_dragDrop.updateDrag();
     return;
   }
-  if (m_previewController.selectionKey(event)) {
-    return;
-  }
   if (m_popupSurface != nullptr) {
     if (m_trashController.key(event)) {
       return;
@@ -1274,6 +1271,9 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
       return;
     }
     if (m_dialogDropdown.key(event)) {
+      return;
+    }
+    if (m_previewController.selectionKey(event)) {
       return;
     }
     if (m_previewController.quickPreviewKey(event)) {
@@ -1289,6 +1289,9 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
       return;
     }
     m_menuController.key(event);
+    return;
+  }
+  if (m_previewController.selectionKey(event)) {
     return;
   }
   if (m_archiveController.key(event) || m_diskUsageController.key(event)) {

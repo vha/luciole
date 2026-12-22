@@ -34,9 +34,9 @@ namespace {
   constexpr float kRevealInMs = 130.0F;
   constexpr float kRevealOutMs = 200.0F;
   constexpr float kExpandMs = 120.0F;
-  constexpr float kMinWidthForButtons = 128.0F;
-  constexpr float kMinWidthForTime = 178.0F;
-  constexpr float kMinWidthForDuration = 232.0F;
+  constexpr float kMinWidthForButtons = 160.0F;
+  constexpr float kMinWidthForTime = 212.0F;
+  constexpr float kMinWidthForDuration = 264.0F;
 
   RoundedRectStyle solid(const Color& fill, float radius) {
     RoundedRectStyle style;
@@ -159,10 +159,20 @@ VideoSeekBar::VideoSeekBar() {
   muteGlyph->setHitTestVisible(false);
   m_muteGlyph = static_cast<Glyph*>(m_bar->addChild(std::move(muteGlyph)));
 
+  m_fullscreenBg = static_cast<RectNode*>(m_bar->addChild(std::make_unique<RectNode>()));
+  m_fullscreenBg->setHitTestVisible(false);
+  auto fullscreenGlyph = std::make_unique<Glyph>();
+  fullscreenGlyph->setGlyph("arrows-maximize");
+  fullscreenGlyph->setGlyphSize(kGlyphSize);
+  fullscreenGlyph->setColor(Color{1.0F, 1.0F, 1.0F, 0.92F});
+  fullscreenGlyph->setShadow(Color{0.0F, 0.0F, 0.0F, 0.5F}, 0.0F, 1.0F);
+  fullscreenGlyph->setHitTestVisible(false);
+  m_fullscreenGlyph = static_cast<Glyph*>(m_bar->addChild(std::move(fullscreenGlyph)));
+
   // Interactive areas sit on top of the visual bar so every click/hover hits its control cleanly.
   auto playArea = std::make_unique<InputArea>();
   m_playArea = playArea.get();
-  wireButtonArea(m_playArea, true);
+  wireButtonArea(m_playArea, ButtonAction::Play);
   m_playArea->setTooltip(i18n::tr("preview.video.pause"));
   addChild(std::move(playArea));
 
@@ -232,14 +242,20 @@ VideoSeekBar::VideoSeekBar() {
 
   auto muteArea = std::make_unique<InputArea>();
   m_muteArea = muteArea.get();
-  wireButtonArea(m_muteArea, false);
+  wireButtonArea(m_muteArea, ButtonAction::Mute);
   m_muteArea->setTooltip(i18n::tr("preview.video.sound"));
   addChild(std::move(muteArea));
+
+  auto fullscreenArea = std::make_unique<InputArea>();
+  m_fullscreenArea = fullscreenArea.get();
+  wireButtonArea(m_fullscreenArea, ButtonAction::Fullscreen);
+  m_fullscreenArea->setTooltip(i18n::tr("shortcuts.command.fullscreen"));
+  addChild(std::move(fullscreenArea));
 
   updateVisuals();
 }
 
-void VideoSeekBar::wireButtonArea(InputArea* area, bool isPlay) {
+void VideoSeekBar::wireButtonArea(InputArea* area, ButtonAction action) {
   configureOverlayArea(*area);
   area->setCursorShape(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER);
   area->setOnEnter([this](const InputArea::PointerData&) {
@@ -251,7 +267,7 @@ void VideoSeekBar::wireButtonArea(InputArea* area, bool isPlay) {
     notifyHover();
   });
   area->setOnPress([this](const InputArea::PointerData&) { updateVisuals(); });
-  area->setOnClick([this, isPlay](const InputArea::PointerData& data) {
+  area->setOnClick([this, action](const InputArea::PointerData& data) {
     if (data.button == BTN_RIGHT) {
       if (m_onMenu) {
         m_onMenu(data.sceneX, data.sceneY, data.serial);
@@ -259,10 +275,12 @@ void VideoSeekBar::wireButtonArea(InputArea* area, bool isPlay) {
       return;
     }
     if (data.button == BTN_LEFT) {
-      if (isPlay && m_onTogglePlayback) {
+      if (action == ButtonAction::Play && m_onTogglePlayback) {
         m_onTogglePlayback();
-      } else if (!isPlay && m_onToggleSound) {
+      } else if (action == ButtonAction::Mute && m_onToggleSound) {
         m_onToggleSound();
+      } else if (action == ButtonAction::Fullscreen && m_onToggleFullscreen) {
+        m_onToggleFullscreen();
       }
     }
     updateVisuals();
@@ -276,6 +294,7 @@ void VideoSeekBar::setOnSeek(std::function<void(double, bool)> callback) { m_onS
 void VideoSeekBar::setOnSeekBy(std::function<void(double)> callback) { m_onSeekBy = std::move(callback); }
 void VideoSeekBar::setOnTogglePlayback(std::function<void()> callback) { m_onTogglePlayback = std::move(callback); }
 void VideoSeekBar::setOnToggleSound(std::function<void()> callback) { m_onToggleSound = std::move(callback); }
+void VideoSeekBar::setOnToggleFullscreen(std::function<void()> callback) { m_onToggleFullscreen = std::move(callback); }
 void VideoSeekBar::setOnMenu(std::function<void(float, float, std::uint32_t)> callback) {
   m_onMenu = std::move(callback);
 }
@@ -337,6 +356,15 @@ void VideoSeekBar::setPlaybackState(double position, double duration, bool pause
   } else if (visualNeeded) {
     updateTrackGeometry();
   }
+}
+
+void VideoSeekBar::setFullscreen(bool fullscreen) {
+  if (m_fullscreen == fullscreen) {
+    return;
+  }
+  m_fullscreen = fullscreen;
+  m_fullscreenGlyph->setGlyph(fullscreen ? "arrows-minimize" : "arrows-maximize");
+  updateVisuals();
 }
 
 void VideoSeekBar::setRevealed(bool revealed) {
@@ -424,7 +452,8 @@ bool VideoSeekBar::containsPointer() const noexcept {
   return (m_backdropArea != nullptr && m_backdropArea->hovered())
       || (m_playArea != nullptr && m_playArea->hovered())
       || (m_trackArea != nullptr && m_trackArea->hovered())
-      || (m_muteArea != nullptr && m_muteArea->hovered());
+      || (m_muteArea != nullptr && m_muteArea->hovered())
+      || (m_fullscreenArea != nullptr && m_fullscreenArea->hovered());
 }
 
 bool VideoSeekBar::dragging() const noexcept { return m_trackArea != nullptr && m_trackArea->pressed(); }
@@ -433,7 +462,8 @@ bool VideoSeekBar::focused() const noexcept {
   return (m_backdropArea != nullptr && m_backdropArea->focused())
       || (m_playArea != nullptr && m_playArea->focused())
       || (m_trackArea != nullptr && m_trackArea->focused())
-      || (m_muteArea != nullptr && m_muteArea->focused());
+      || (m_muteArea != nullptr && m_muteArea->focused())
+      || (m_fullscreenArea != nullptr && m_fullscreenArea->focused());
 }
 
 void VideoSeekBar::notifyHover() {
@@ -523,6 +553,7 @@ void VideoSeekBar::layoutControls(Renderer& renderer) {
   }
 
   m_showPlay = m_width >= kMinWidthForButtons;
+  m_showFullscreen = m_width >= kMinWidthForButtons && m_onToggleFullscreen != nullptr;
   m_showMute = m_width >= kMinWidthForButtons && m_onToggleSound != nullptr;
   m_showTime = m_width >= kMinWidthForTime;
   m_showDuration = m_width >= kMinWidthForDuration && m_duration > 0.0;
@@ -530,6 +561,9 @@ void VideoSeekBar::layoutControls(Renderer& renderer) {
   m_playBg->setVisible(m_showPlay);
   m_playGlyph->setVisible(m_showPlay);
   m_playArea->setVisible(m_showPlay);
+  m_fullscreenBg->setVisible(m_showFullscreen);
+  m_fullscreenGlyph->setVisible(m_showFullscreen);
+  m_fullscreenArea->setVisible(m_showFullscreen);
   m_muteBg->setVisible(m_showMute);
   m_muteGlyph->setVisible(m_showMute);
   m_muteArea->setVisible(m_showMute);
@@ -575,6 +609,14 @@ void VideoSeekBar::layoutControls(Renderer& renderer) {
     const float y = rowY + (kRowHeight - h) * 0.5F;
     m_timeLabel->arrange(renderer, {x, y, m_cachedTimeWidth, h});
   }
+  if (m_showFullscreen) {
+    const float x = placeRight(kButtonSize);
+    m_fullscreenBg->setPosition(x, buttonY);
+    m_fullscreenBg->setFrameSize(kButtonSize, kButtonSize);
+    m_fullscreenGlyph->arrange(renderer, {x, buttonY, kButtonSize, kButtonSize});
+    m_fullscreenArea->setPosition(x, buttonY);
+    m_fullscreenArea->setFrameSize(kButtonSize, kButtonSize);
+  }
   if (m_showMute) {
     const float x = placeRight(kButtonSize);
     m_muteBg->setPosition(x, buttonY);
@@ -615,6 +657,7 @@ void VideoSeekBar::updateVisuals() {
   };
   m_playBg->setStyle(solid(buttonFill(m_playArea), kButtonSize * 0.5F));
   m_muteBg->setStyle(solid(buttonFill(m_muteArea), kButtonSize * 0.5F));
+  m_fullscreenBg->setStyle(solid(buttonFill(m_fullscreenArea), kButtonSize * 0.5F));
   m_muteGlyph->setColor(Color{1.0F, 1.0F, 1.0F, m_sound ? 0.95F : 0.72F});
   updateTrackGeometry();
 }

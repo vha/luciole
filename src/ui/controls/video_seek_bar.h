@@ -21,6 +21,7 @@ public:
   void setOnSeekBy(std::function<void(double seconds)> callback);
   void setOnTogglePlayback(std::function<void()> callback);
   void setOnToggleSound(std::function<void()> callback);
+  void setOnToggleFullscreen(std::function<void()> callback);
   void setOnMenu(std::function<void(float sceneX, float sceneY, std::uint32_t serial)> callback);
   void setOnHoverChanged(std::function<void()> callback);
   void setOnFocusChanged(std::function<void()> callback);
@@ -28,6 +29,7 @@ public:
   void setOnRevealChanged(std::function<void(float reveal)> callback);
 
   void setPlaybackState(double position, double duration, bool paused, bool sound);
+  void setFullscreen(bool fullscreen);
   void setRevealed(bool revealed);
   void setKeyboardFocused(bool keyboardFocused);
   void resetHover();
@@ -51,7 +53,8 @@ private:
   void notifyFocus();
   void applyReveal(float value);
   void applyTrackExpansion(float value);
-  void wireButtonArea(InputArea* area, bool isPlay);
+  enum class ButtonAction : std::uint8_t { Play, Mute, Fullscreen };
+  void wireButtonArea(InputArea* area, ButtonAction action);
 
   InputArea* m_backdropArea = nullptr;
   Node* m_bar = nullptr;
@@ -73,10 +76,15 @@ private:
   RectNode* m_muteBg = nullptr;
   Glyph* m_muteGlyph = nullptr;
 
+  InputArea* m_fullscreenArea = nullptr;
+  RectNode* m_fullscreenBg = nullptr;
+  Glyph* m_fullscreenGlyph = nullptr;
+
   std::function<void(double, bool)> m_onSeek;
   std::function<void(double)> m_onSeekBy;
   std::function<void()> m_onTogglePlayback;
   std::function<void()> m_onToggleSound;
+  std::function<void()> m_onToggleFullscreen;
   std::function<void(float, float, std::uint32_t)> m_onMenu;
   std::function<void()> m_onHoverChanged;
   std::function<void()> m_onFocusChanged;
@@ -99,8 +107,10 @@ private:
   bool m_keyboardFocused = false;
   bool m_paused = false;
   bool m_sound = false;
+  bool m_fullscreen = false;
   bool m_showPlay = false;
   bool m_showMute = false;
+  bool m_showFullscreen = false;
   bool m_showTime = false;
   bool m_showDuration = false;
   std::string m_timeText;

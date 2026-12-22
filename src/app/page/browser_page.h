@@ -182,6 +182,7 @@ public:
   bool popup() const;
   bool dimsWindow() const;
   bool overlay() const override;
+  bool videoFullscreen() const;
   // Mouse Back/Forward while an overlay covers the page: Disk Usage walks its own folder history.
   void overlayNavigate(bool back);
   bool previewVisible() const;

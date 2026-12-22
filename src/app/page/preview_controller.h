@@ -17,6 +17,7 @@ namespace luciole {
 struct KeyboardEvent;
 class ApplicationChooserController;
 class FilePreviewView;
+class VideoFullscreenView;
 class PageContext;
 class RenderContext;
 
@@ -28,6 +29,7 @@ public:
       luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
       luciole::ViewPreferenceWriter& preferences
   );
+  ~PreviewController();
 
   // Asks the preview service for the selected item at the size the pane or popup shows it.
   void sync();
@@ -47,12 +49,16 @@ public:
   // Pane rectangle the workspace reserves; empty while no pane fits.
   const std::optional<LayoutRect>& bounds() const { return m_bounds; }
   void setBounds(std::optional<LayoutRect> bounds) { m_bounds = bounds; }
+  [[nodiscard]] bool fullscreen() const noexcept { return m_fullscreenView != nullptr; }
 
 private:
   void openPreviewed(bool with);
   void toggleQuickPreviewExpanded();
   void videoChanged();
   void showVideoMenu(bool quick, float x, float y, std::uint32_t serial);
+  void requestToggleVideoFullscreen();
+  void enterVideoFullscreen();
+  void exitVideoFullscreen();
   std::unique_ptr<FilePreviewView> makeView(bool quick);
   // The quick preview's content size within the window.
   std::pair<float, float> quickPreviewSize() const;
@@ -67,6 +73,9 @@ private:
   luciole::PreviewVideo m_video;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
+  VideoFullscreenView* m_fullscreenView = nullptr;
+  Node* m_fullscreenParent = nullptr;
+  bool m_windowWasFullscreen = false;
   bool m_expandQuickPreview = false;
   std::optional<LayoutRect> m_bounds;
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);

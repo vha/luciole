@@ -13,6 +13,7 @@
 #include "render/scene/image_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
+#include "render/scene/rect_node.h"
 #include "ui/browser/preview_layout.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 namespace {
@@ -61,8 +63,28 @@ public:
     }
     input->setOnClick([this](const InputArea::PointerData& pointer) {
       if (pointer.button == BTN_LEFT) {
-        if (m_togglePlayback) {
-          m_togglePlayback();
+        constexpr std::uint32_t kDoubleClickMs = 400;
+        constexpr float kDoubleClickDistance = 6.0F;
+        const bool isDouble = m_hasLastClick
+            && m_toggleFullscreen
+            && (pointer.time - m_lastClickTime) <= kDoubleClickMs
+            && std::abs(pointer.sceneX - m_lastClickX) <= kDoubleClickDistance
+            && std::abs(pointer.sceneY - m_lastClickY) <= kDoubleClickDistance;
+        if (isDouble) {
+          m_hasLastClick = false;
+          // Undo the first click's toggle so double-clicking to fullscreen leaves playback state unchanged.
+          if (m_togglePlayback) {
+            m_togglePlayback();
+          }
+          m_toggleFullscreen();
+        } else {
+          m_hasLastClick = true;
+          m_lastClickTime = pointer.time;
+          m_lastClickX = pointer.sceneX;
+          m_lastClickY = pointer.sceneY;
+          if (m_togglePlayback) {
+            m_togglePlayback();
+          }
         }
       } else if (m_videoMenu) {
         m_videoMenu(pointer.sceneX, pointer.sceneY, pointer.serial);
@@ -89,15 +111,20 @@ public:
 
   void setControls(
       std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
-      std::function<void()> toggleSound
+      std::function<void()> toggleSound, std::function<void()> toggleFullscreen
   ) {
     m_seek = seek;
     m_seekBy = seekBy;
     m_toggleSound = toggleSound;
+    m_toggleFullscreen = toggleFullscreen;
     m_bar->setOnSeek(std::move(seek));
     m_bar->setOnSeekBy(std::move(seekBy));
     m_bar->setOnToggleSound(std::move(toggleSound));
+    m_bar->setOnToggleFullscreen(std::move(toggleFullscreen));
   }
+
+  void setFullscreen(bool fullscreen) { m_bar->setFullscreen(fullscreen); }
+  InputArea* focusArea() const noexcept { return m_input; }
 
   void setPlaybackState(double position, double duration, bool paused, bool sound) {
     m_paused = paused;
@@ -149,6 +176,10 @@ public:
     }
     if (noMods && (sym == XKB_KEY_m || sym == XKB_KEY_M) && m_toggleSound) {
       m_toggleSound();
+      return true;
+    }
+    if (noMods && (sym == XKB_KEY_f || sym == XKB_KEY_F) && m_toggleFullscreen) {
+      m_toggleFullscreen();
       return true;
     }
     return false;
@@ -266,11 +297,80 @@ private:
   std::function<void(double, bool)> m_seek;
   std::function<void(double)> m_seekBy;
   std::function<void()> m_toggleSound;
+  std::function<void()> m_toggleFullscreen;
   bool m_paused = false;
+  bool m_hasLastClick = false;
+  std::uint32_t m_lastClickTime = 0;
+  float m_lastClickX = 0.0F;
+  float m_lastClickY = 0.0F;
   TextureHandle m_texture;
   LayoutSize m_size{};
   std::shared_ptr<const luciole::VideoPreviewFrame> m_frame;
 };
+
+VideoFullscreenView::VideoFullscreenView(
+    std::function<void()> togglePlayback, std::function<void(double fraction, bool exact)> seek,
+    std::function<void(double seconds)> seekBy, std::function<void()> toggleSound,
+    std::function<void()> toggleFullscreen, VideoMenuCallback videoMenu
+) {
+  auto backdrop = std::make_unique<RectNode>();
+  RoundedRectStyle black;
+  black.fill = Color{0.0F, 0.0F, 0.0F, 1.0F};
+  black.border = black.fill;
+  black.fillMode = FillMode::Solid;
+  backdrop->setStyle(black);
+  m_backdrop = static_cast<RectNode*>(addChild(std::move(backdrop)));
+
+  auto backdropArea = std::make_unique<InputArea>();
+  backdropArea->setParticipatesInLayout(false);
+  backdropArea->setFocusable(true);
+  backdropArea->setTabStop(false);
+  backdropArea->setRetainsFocusOnPointerRelease(true);
+  backdropArea->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+  backdropArea->setOnClick([videoMenu](const InputArea::PointerData& pointer) {
+    if (pointer.button == BTN_RIGHT && videoMenu) {
+      videoMenu(pointer.sceneX, pointer.sceneY, pointer.serial);
+    }
+  });
+  m_backdropArea = static_cast<InputArea*>(addChild(std::move(backdropArea)));
+
+  auto video = std::make_unique<PreviewVideoImage>(std::move(togglePlayback), std::move(videoMenu));
+  m_video = video.get();
+  m_video->setRadius(0.0F);
+  m_video->setFullscreen(true);
+  m_video->setControls(std::move(seek), std::move(seekBy), std::move(toggleSound), std::move(toggleFullscreen));
+  addChild(std::move(video));
+}
+
+bool VideoFullscreenView::setVideoFrame(
+    Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused, double position,
+    double duration, bool sound
+) {
+  m_video->setPlaybackState(position, duration, paused, sound);
+  return m_video->setFrame(renderer, std::move(frame));
+}
+
+void VideoFullscreenView::arrangeFullscreen(Renderer& renderer, const LayoutRect& rect) {
+  setPosition(rect.x, rect.y);
+  setFrameSize(rect.width, rect.height);
+  m_backdrop->setPosition(0.0F, 0.0F);
+  m_backdrop->setFrameSize(rect.width, rect.height);
+  m_backdropArea->setPosition(0.0F, 0.0F);
+  m_backdropArea->setFrameSize(rect.width, rect.height);
+  if (const auto* frame = m_video->frame(); frame != nullptr && rect.width > 0.0F && rect.height > 0.0F) {
+    const float scale = std::min(rect.width / frame->width, rect.height / frame->height);
+    const float w = frame->width * scale;
+    const float h = frame->height * scale;
+    m_video->setVisible(true);
+    m_video->arrange(renderer, {(rect.width - w) * 0.5F, (rect.height - h) * 0.5F, w, h});
+  } else {
+    m_video->setVisible(false);
+  }
+}
+
+bool VideoFullscreenView::key(std::uint32_t sym, std::uint32_t modifiers) { return m_video->key(sym, modifiers); }
+
+InputArea* VideoFullscreenView::focusArea() const noexcept { return m_video->focusArea(); }
 
 FilePreviewView::FilePreviewView(
     luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
@@ -664,10 +764,12 @@ void FilePreviewView::clear(Renderer& renderer) { m_image->releaseFile(renderer)
 
 void FilePreviewView::setOnVideoSeek(
     std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
-    std::function<void()> toggleSound
+    std::function<void()> toggleSound, std::function<void()> toggleFullscreen
 ) {
   if (m_videoImage) {
-    m_videoImage->setControls(std::move(seek), std::move(seekBy), std::move(toggleSound));
+    m_videoImage->setControls(
+        std::move(seek), std::move(seekBy), std::move(toggleSound), std::move(toggleFullscreen)
+    );
   }
 }
 bool FilePreviewView::setVideoFrame(

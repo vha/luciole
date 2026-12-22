@@ -12,6 +12,7 @@
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/render_context.h"
+#include "render/scene/input_dispatcher.h"
 #include "thumbnails/preview_service.h"
 #include "thumbnails/thumbnail_service.h"
 #include "ui/browser/action_shortcuts.h"
@@ -35,6 +36,14 @@ PreviewController::PreviewController(
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
       m_applications(applications), m_preferences(preferences) {
   m_video.setChangedCallback([this] { videoChanged(); });
+}
+
+PreviewController::~PreviewController() {
+  if (m_fullscreenView != nullptr && m_fullscreenParent != nullptr) {
+    (void)m_fullscreenParent->removeChild(m_fullscreenView);
+    m_fullscreenView = nullptr;
+    m_fullscreenParent = nullptr;
+  }
 }
 
 void PreviewController::sync() {
@@ -131,9 +140,92 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
       [this](double seconds) { m_video.seekBy(seconds); },
       [this] {
         m_preferences.submit({{luciole::BrowserPreference::VideoPreviewSound, !m_page.settings().videoPreview.sound}});
-      }
+      },
+      [this] { requestToggleVideoFullscreen(); }
   );
   return view;
+}
+
+void PreviewController::requestToggleVideoFullscreen() {
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  DeferredCall::callLater([this, lifetime] {
+    if (lifetime.expired() || !m_page.active()) {
+      return;
+    }
+    if (m_fullscreenView != nullptr) {
+      exitVideoFullscreen();
+    } else {
+      enterVideoFullscreen();
+    }
+  });
+}
+
+void PreviewController::enterVideoFullscreen() {
+  if (m_fullscreenView != nullptr || !m_video.frame() || !luciole::PreviewVideo::available()) {
+    return;
+  }
+  if (m_quickPreview != nullptr) {
+    m_page.closePopup();
+  }
+  auto& surface = m_page.surface();
+  m_windowWasFullscreen = surface.fullscreen();
+  auto videoMenu = [this](float x, float y, std::uint32_t serial) {
+    const std::weak_ptr<int> lifetime = m_lifetime;
+    DeferredCall::callLater([this, lifetime, x, y, serial] {
+      if (!lifetime.expired()) {
+        showVideoMenu(false, x, y, serial);
+      }
+    });
+  };
+  auto overlay = std::make_unique<VideoFullscreenView>(
+      [this] { m_video.togglePause(); },
+      [this](double fraction, bool exact) { m_video.seek(fraction, exact); },
+      [this](double seconds) { m_video.seekBy(seconds); },
+      [this] {
+        m_preferences.submit({{luciole::BrowserPreference::VideoPreviewSound, !m_page.settings().videoPreview.sound}});
+      },
+      [this] { requestToggleVideoFullscreen(); }, std::move(videoMenu)
+  );
+  m_fullscreenView = overlay.get();
+  m_fullscreenParent = m_page.sceneRoot().parent() != nullptr ? m_page.sceneRoot().parent() : &m_page.sceneRoot();
+  overlay->setParticipatesInLayout(false);
+  // Above all workspace chrome (tabs 50, toolbar 40, sidebar 30, tab ghost 60), below tooltips/dialog backdrop (100).
+  overlay->setZIndex(95);
+  m_fullscreenParent->addChild(std::move(overlay));
+  if (!m_windowWasFullscreen) {
+    surface.toggleFullscreen();
+  }
+  m_video.setMaxResolution(1920);
+  if (m_renderer.makeCurrent(surface.renderTarget())) {
+    m_fullscreenView->setVideoFrame(
+        surface.renderTarget().renderer(), m_video.frame(), m_video.paused(), m_video.position(), m_video.duration(),
+        m_page.settings().videoPreview.sound
+    );
+  }
+  m_page.dispatcher().cancelPointerCapture();
+  m_page.dispatcher().setFocus(m_fullscreenView->focusArea());
+  surface.requestLayout();
+}
+
+void PreviewController::exitVideoFullscreen() {
+  if (m_fullscreenView == nullptr) {
+    return;
+  }
+  auto& surface = m_page.surface();
+  VideoFullscreenView* view = std::exchange(m_fullscreenView, nullptr);
+  Node* parent = std::exchange(m_fullscreenParent, nullptr);
+  if (m_renderer.makeCurrent(surface.renderTarget())) {
+    view->setVideoFrame(surface.renderTarget().renderer(), {}, false, 0.0, 0.0, false);
+  }
+  if (parent != nullptr) {
+    (void)parent->removeChild(view);
+  }
+  m_video.setMaxResolution(512);
+  if (!m_windowWasFullscreen && surface.fullscreen()) {
+    surface.toggleFullscreen();
+  }
+  m_windowWasFullscreen = false;
+  surface.requestLayout();
 }
 
 void PreviewController::showVideoMenu(bool quick, float x, float y, std::uint32_t serial) {
@@ -170,6 +262,17 @@ void PreviewController::showVideoMenu(bool quick, float x, float y, std::uint32_
 }
 
 void PreviewController::videoChanged() {
+  if (m_fullscreenView != nullptr) {
+    auto& surface = m_page.surface();
+    if (m_renderer.makeCurrent(surface.renderTarget())
+        && m_fullscreenView->setVideoFrame(
+            surface.renderTarget().renderer(), m_video.frame(), m_video.paused(), m_video.position(),
+            m_video.duration(), m_page.settings().videoPreview.sound
+        )) {
+      surface.requestLayout();
+    }
+    return;
+  }
   Surface* surface = &m_page.surface();
   auto* view = m_view;
   if (m_quickPreview) {
@@ -232,6 +335,22 @@ void PreviewController::showQuickPreview() {
 }
 
 bool PreviewController::selectionKey(const KeyboardEvent& event) {
+  if (m_fullscreenView != nullptr && m_page.popupSurface() == nullptr) {
+    if (!event.pressed || event.preedit) {
+      return false;
+    }
+    using K = luciole::KeybindCommand;
+    if (!event.repeat
+        && (luciole::keybindMatches(K::Cancel, event.sym, event.modifiers)
+            || luciole::keybindMatches(K::Fullscreen, event.sym, event.modifiers))) {
+      exitVideoFullscreen();
+      return true;
+    }
+    if (m_fullscreenView->key(event.sym, event.modifiers)) {
+      return true;
+    }
+    return false;
+  }
   auto* view = m_page.popupSurface() ? m_quickPreview : m_view;
   return view && event.pressed && !event.preedit && view->selectionKey(event.sym, event.modifiers);
 }
@@ -315,12 +434,23 @@ void PreviewController::layoutPane(bool show) {
     m_view->setVideoFrame(surface.renderTarget().renderer(), {}, false);
     m_view->clear(surface.renderTarget().renderer());
   }
-  if (!show && !m_quickPreview) {
+  if (!show && !m_quickPreview && m_fullscreenView == nullptr) {
     m_video.clear();
+  }
+  if (m_fullscreenView != nullptr) {
+    m_fullscreenView->setVideoFrame(
+        surface.renderTarget().renderer(), m_video.frame(), m_video.paused(), m_video.position(), m_video.duration(),
+        m_page.settings().videoPreview.sound
+    );
+    m_fullscreenView->arrangeFullscreen(
+        surface.renderTarget().renderer(),
+        {0.0F, 0.0F, static_cast<float>(surface.width()), static_cast<float>(surface.height())}
+    );
   }
 }
 
 void PreviewController::hidePane() {
+  exitVideoFullscreen();
   m_video.clear();
   m_preview.clear();
   if (m_view) {

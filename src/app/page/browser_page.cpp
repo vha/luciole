@@ -662,6 +662,7 @@ bool BrowserPage::dimsWindow() const {
 }
 
 bool BrowserPage::overlay() const { return m_archiveController.open() || m_diskUsageController.open(); }
+bool BrowserPage::videoFullscreen() const { return m_previewController.fullscreen(); }
 
 void BrowserPage::overlayNavigate(bool back) {
   if (m_diskUsageController.open()) {

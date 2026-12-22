@@ -40,6 +40,8 @@ namespace luciole {
     // When `exact` is false, mpv may snap to a nearby keyframe for smoother scrubbing during drag.
     void seek(double fraction, bool exact = true);
     void seekBy(double seconds);
+    // Longest side (in pixels) used when rendering frames; clamped to [64, 1920].
+    void setMaxResolution(int longestSide);
 
   private:
     struct State;

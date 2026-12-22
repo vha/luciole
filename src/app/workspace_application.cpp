@@ -870,6 +870,11 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
       return;
     }
   }
+  if (active.videoFullscreen()) {
+    host->pointerPage = 0;
+    dispatch(host->dispatcher, event);
+    return;
+  }
   if (stripPointer(*host, event, x, y)) {
     if (event.type == PointerEvent::Type::Button && event.pressed) {
       active.commitInlineRename();
@@ -2284,8 +2289,26 @@ void WorkspaceApplication::prepare(Host& host) {
     host.chooser->sync();
     host.chooserFooter->arrange(renderer, {0, height - footer, width, footer});
   }
-  host.toolbarNode->setVisible(!active.overlay());
-  active.sidebar()->setVisible(!active.overlay());
+  const bool videoFullscreen = active.videoFullscreen();
+  if (host.strip) {
+    host.strip->setVisible(host.stripVisible && !videoFullscreen);
+  }
+  host.toolbarNode->setVisible(!active.overlay() && !videoFullscreen);
+  active.sidebar()->setVisible(!active.overlay() && !videoFullscreen);
+  if (videoFullscreen) {
+    host.divider->setVisible(false);
+    host.activePaneBar->setVisible(false);
+    host.previewDivider->setVisible(false);
+    if (host.chooserFooter) {
+      host.chooserFooter->setVisible(false);
+    }
+    active.prepare({0, 0, width, height}, true, false);
+    syncTooltip(host);
+    return;
+  }
+  if (host.chooserFooter) {
+    host.chooserFooter->setVisible(true);
+  }
   if (active.overlay()) {
     host.divider->setVisible(false);
     host.activePaneBar->setVisible(false);

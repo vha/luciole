@@ -34,9 +34,11 @@ namespace {
   };
 
   struct Playback {
-    Playback(luciole::DirectoryEntry source, luciole::VideoPreviewOptions options, double startAt = 0.0)
+    Playback(
+        luciole::DirectoryEntry source, luciole::VideoPreviewOptions options, double startAt = 0.0, int resolution = 512
+    )
         : entry(std::move(source)), paused(!options.autoplay), loop(options.loop), sound(options.sound),
-          startPosition(std::max(0.0, startAt)), position(std::max(0.0, startAt)) {}
+          startPosition(std::max(0.0, startAt)), position(std::max(0.0, startAt)), maxSide(resolution) {}
 
     luciole::DirectoryEntry entry;
     luciole::CancelToken cancel;
@@ -49,6 +51,8 @@ namespace {
     std::atomic<double> position;
     std::atomic<double> duration{0.0};
     std::atomic<bool> seekInFlight{false};
+    std::atomic<int> maxSide{512};
+    std::atomic<bool> rerender{false};
     std::atomic<std::shared_ptr<const luciole::VideoPreviewFrame>> frame;
 
     std::mutex mutex;
@@ -106,8 +110,8 @@ namespace {
     return input;
   }
 
-  std::shared_ptr<const VideoPreviewFrame> renderFrame(mpv_render_context* context, int width, int height) {
-    constexpr int longestSide = 512;
+  std::shared_ptr<const VideoPreviewFrame>
+  renderFrame(mpv_render_context* context, int width, int height, int longestSide) {
     const double scale = std::min(1.0, static_cast<double>(longestSide) / std::max(width, height));
     int size[]{std::max(1, static_cast<int>(width * scale)), std::max(1, static_cast<int>(height * scale))};
     std::size_t stride = static_cast<std::size_t>(size[0]) * 4;
@@ -315,12 +319,14 @@ namespace {
       if (now > startupDeadline && !playback.frame.load()) {
         return false;
       }
+      const bool forceRender = playback.rerender.exchange(false);
       if (width > 0
           && height > 0
-          && now >= nextFrame
-          && redraw.exchange(false)
-          && (mpv_render_context_update(context.get()) & MPV_RENDER_UPDATE_FRAME)) {
-        if (auto frame = renderFrame(context.get(), width, height)) {
+          && (forceRender
+              || (now >= nextFrame
+                  && redraw.exchange(false)
+                  && (mpv_render_context_update(context.get()) & MPV_RENDER_UPDATE_FRAME)))) {
+        if (auto frame = renderFrame(context.get(), width, height, playback.maxSide.load())) {
           playback.frame.store(std::move(frame));
           frameReady();
         }
@@ -340,6 +346,7 @@ struct luciole::PreviewVideo::State : std::enable_shared_from_this<State> {
   bool running = false;
   bool ended = false;
   double lastDuration = 0.0;
+  int maxSide = 512;
 
   void notify() const {
     if (changed) {
@@ -427,7 +434,7 @@ struct luciole::PreviewVideo::State : std::enable_shared_from_this<State> {
     auto optionsCopy = options;
     optionsCopy.autoplay = autoplay;
     const double dur = lastDuration;
-    auto next = std::make_shared<Playback>(job->entry, optionsCopy, targetSeconds);
+    auto next = std::make_shared<Playback>(job->entry, optionsCopy, targetSeconds, maxSide);
     next->duration = dur;
     next->frame.store(frame);
     playback = next;
@@ -485,7 +492,7 @@ void luciole::PreviewVideo::show(const DirectoryEntry* entry, VideoPreviewOption
   }
   clear();
   m_state->options = options;
-  m_state->playback = std::make_shared<Playback>(*entry, options);
+  m_state->playback = std::make_shared<Playback>(*entry, options, 0.0, m_state->maxSide);
   m_state->start();
 #else
   (void)entry;
@@ -618,5 +625,20 @@ void luciole::PreviewVideo::seekBy(double seconds) {
   }
 #else
   (void)seconds;
+#endif
+}
+
+void luciole::PreviewVideo::setMaxResolution(int longestSide) {
+  longestSide = std::clamp(longestSide, 64, 1920);
+  if (m_state->maxSide == longestSide) {
+    return;
+  }
+  m_state->maxSide = longestSide;
+#if LUCIOLE_HAVE_MPV
+  if (const auto& job = m_state->playback) {
+    job->maxSide = longestSide;
+    job->rerender = true;
+    job->wake();
+  }
 #endif
 }

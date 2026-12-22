@@ -13,6 +13,32 @@ class ScrollView;
 class FileMetadataView;
 class SelectableLabel;
 class PreviewVideoImage;
+class RectNode;
+class InputArea;
+
+// Full-window black overlay hosting a playing video with the same seek/play/mute/fullscreen controls.
+class VideoFullscreenView final : public Node {
+public:
+  using VideoMenuCallback = std::function<void(float, float, std::uint32_t)>;
+  VideoFullscreenView(
+      std::function<void()> togglePlayback, std::function<void(double fraction, bool exact)> seek,
+      std::function<void(double seconds)> seekBy, std::function<void()> toggleSound,
+      std::function<void()> toggleFullscreen, VideoMenuCallback videoMenu
+  );
+  bool setVideoFrame(
+      Renderer& renderer, std::shared_ptr<const luciole::VideoPreviewFrame> frame, bool paused, double position,
+      double duration, bool sound
+  );
+  void arrangeFullscreen(Renderer& renderer, const LayoutRect& rect);
+  bool key(std::uint32_t sym, std::uint32_t modifiers);
+  InputArea* focusArea() const noexcept;
+
+private:
+  RectNode* m_backdrop = nullptr;
+  InputArea* m_backdropArea = nullptr;
+  PreviewVideoImage* m_video = nullptr;
+};
+
 class FilePreviewView final : public Flex {
 public:
   using VideoMenuCallback = std::function<void(float, float, std::uint32_t)>;
@@ -31,7 +57,7 @@ public:
   // Controls wired to the video preview overlay and keyboard shortcuts.
   void setOnVideoSeek(
       std::function<void(double fraction, bool exact)> seek, std::function<void(double seconds)> seekBy,
-      std::function<void()> toggleSound = {}
+      std::function<void()> toggleSound = {}, std::function<void()> toggleFullscreen = {}
   );
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},

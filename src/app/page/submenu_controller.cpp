@@ -8,6 +8,7 @@
 #include "platform/desktop_integration.h"
 #include "render/animation/animation_manager.h"
 #include "render/render_context.h"
+#include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
@@ -258,8 +259,16 @@ bool SubmenuController::key(const KeyboardEvent& event) {
 }
 
 void SubmenuController::menuHover() {
-  auto* menu = m_page.contextMenu();
-  const auto found = menu ? std::ranges::find(m_rows, menu->highlightedIndex(), &Row::index) : m_rows.end();
+  const auto* menu = m_page.contextMenu();
+  const auto* hovered = m_page.popupDispatcher().hoveredArea();
+  // Disabled rows and padding leave the keyboard highlight on a different row.
+  if (!menu || !hovered || hovered->parent() != menu) {
+    return;
+  }
+  const auto& rows = menu->children();
+  const auto found = std::ranges::find_if(m_rows, [&](const Row& row) {
+    return row.index < rows.size() && rows[row.index].get() == hovered;
+  });
   if (found != m_rows.end()) {
     m_keyboard = false;
     open(found->id, false);

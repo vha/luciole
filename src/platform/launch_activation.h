@@ -12,6 +12,9 @@ struct xdg_activation_v1;
 struct xdg_activation_token_v1;
 
 namespace luciole {
+  // Consume the launch environment before starting any worker or D-Bus threads.
+  std::string takeStartupActivationToken();
+
   // Owns an independent activation binding and bounded asynchronous launch requests.
   class LaunchActivation {
   public:

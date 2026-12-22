@@ -4,9 +4,6 @@
 #include <cmath>
 
 luciole::WindowId luciole::TabWorkspace::addWindow() {
-  if (m_windows.size() >= 8) {
-    return 0;
-  }
   const auto id = ++m_nextWindow;
   m_windows.emplace(id, TabWindow{});
   return id;
@@ -25,12 +22,7 @@ luciole::TabId luciole::TabWorkspace::addTab(WindowId id, bool activate) {
   if (found == m_windows.end()) {
     return 0;
   }
-  std::size_t count = 0;
-  for (const auto& [key, window] : m_windows) {
-    (void)key;
-    count += window.tabs.size();
-  }
-  if (count >= tabLimit) {
+  if (openTabCount() >= tabLimit) {
     return 0;
   }
   const auto tab = ++m_nextTab;
@@ -119,12 +111,7 @@ bool luciole::TabWorkspace::reopen(WindowId id) {
   if (m_closed.empty() || !m_windows.contains(id)) {
     return false;
   }
-  std::size_t count = 0;
-  for (const auto& [key, window] : m_windows) {
-    (void)key;
-    count += window.tabs.size();
-  }
-  if (count >= tabLimit) {
+  if (openTabCount() >= tabLimit) {
     return false;
   }
   const auto tab = m_closed.back();

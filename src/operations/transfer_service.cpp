@@ -649,6 +649,7 @@ namespace {
               included[i] = true;
               break;
             }
+            // O_PATH needs only search access through ancestors, not permission to list them.
             auto parent = opened(::openat(current.get(), "..", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
             if (luciole::sameIdentity(here, luciole::statFd(parent.get()))) {
               break;
@@ -811,6 +812,7 @@ luciole::TransferProgress luciole::TransferService::progress() const {
 luciole::TransferAction luciole::TransferService::action() const { return m_state->action; }
 const std::vector<luciole::TransferResult>& luciole::TransferService::results() const { return m_state->results; }
 void luciole::TransferService::cancel() {
+  // The terminal flush keeps the job active and cannot be cancelled once started.
   if (flushPhase() == TransferFlush::Final) {
     return;
   }
@@ -1491,9 +1493,9 @@ bool luciole::TransferService::launch(TransferRequest request, bool retry) {
                   || item.outcome == TransferOutcome::Skipped)
               && std::ranges::all_of(item.children, [&](const auto& child) { return self(self, child); });
         };
-        if (operationHistory
+        if (work.operationHistory
             && std::ranges::all_of(outcomes, [&](const auto& item) { return complete(complete, item); })) {
-          operationHistory->capture(outcomes, copyReceipt, receipt);
+          work.operationHistory->capture(outcomes, copyReceipt, receipt);
           job->outcomes = outcomes;
           return Reply{
               .results = outcomes,
@@ -1521,6 +1523,7 @@ bool luciole::TransferService::launch(TransferRequest request, bool retry) {
         }
         const auto copied = completedCopies(*job, outcomes);
         bool captureChanged = checkpointFailed;
+        // A receipt must cover every completed copy, including children of merged folders.
         if (!retry && collectingCopies && copied && *copied > 0 && *copied == publishedCopies) {
           try {
             copyReceipt = CopyReceipt::capture(copies, job->request.action, token);

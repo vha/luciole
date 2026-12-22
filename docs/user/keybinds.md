@@ -124,4 +124,4 @@ Chords use key names such as `Return`, `Escape`, `Tab`, `space`, `BackSpace`, `D
 | Move Up One Page | `Page_Up` | `move_page_up` |
 | Move Down One Page | `Page_Down` | `move_page_down` |
 
-The archive viewer follows `cancel`, `focus_next`, `focus_previous`, `move_up`, `move_down`, `move_first`, `move_last`, `move_page_up`, `move_page_down`, `select_all`, `parent_folder`, `up` and `open`. `quit` works everywhere, including with a menu open. `select_tab_9` always selects the last tab, and every `Escape` handler also follows `cancel`.
+The archive viewer follows `cancel`, `back`, `forward`, `focus_next`, `focus_previous`, `move_up`, `move_down`, `move_first`, `move_last`, `move_page_up`, `move_page_down`, `select_all`, `parent_folder`, `up` and `open`. `quit` works everywhere, including with a menu open. `select_tab_9` always selects the last tab, and every `Escape` handler also follows `cancel`.

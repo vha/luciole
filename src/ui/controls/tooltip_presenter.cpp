@@ -270,6 +270,20 @@ void TooltipPresenter::sync(
     setVisible(false);
     return;
   }
+  // Measuring flex content mutates intermediate geometry even when the final layout is unchanged.
+  if (visible()
+      && !layoutDirty()
+      && sameContent(content, m_presentedContent)
+      && bounds.width == m_presentedBounds.width
+      && bounds.height == m_presentedBounds.height
+      && renderer.textMetricsGeneration() == m_textMetricsGeneration
+      && renderer.renderScale() == m_renderScale) {
+    return;
+  }
   populate(renderer, content, bounds);
   place(renderer, bounds);
+  m_presentedContent = std::move(content);
+  m_presentedBounds = bounds;
+  m_textMetricsGeneration = renderer.textMetricsGeneration();
+  m_renderScale = renderer.renderScale();
 }

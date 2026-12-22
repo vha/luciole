@@ -185,7 +185,7 @@ namespace luciole::transfer {
       if (folder) {
         auto dir = directory(parent, name);
         const auto openedStat = statFd(dir.get());
-        if (!sameIdentity(entry, openedStat) || openedStat.st_dev != stageDevice) {
+        if (!sameIdentity(entry, openedStat) || openedStat.st_dev != stageDevice || !sameMount(parent, dir.get())) {
           throwFileError(FileErrorKind::Changed, i18n::tr("transfer.pacing.private-sub-changed"));
         }
         if ((openedStat.st_mode & 0700) != 0700 && ::fchmod(dir.get(), 0700) != 0) {
@@ -200,6 +200,11 @@ namespace luciole::transfer {
         if (!sameIdentity(entry, info(parent, name))) {
           throwFileError(FileErrorKind::Changed, i18n::tr("transfer.pacing.private-sub-changed"));
         }
+      } else {
+        const auto file = opened(::openat(parent, name.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+        if (!sameMount(parent, file.get())) {
+          throwFileError(FileErrorKind::Changed, i18n::tr("transfer.pacing.private-crossed-fs"));
+        }
       }
       if (::unlinkat(parent, name.c_str(), folder ? AT_REMOVEDIR : 0) != 0) {
         fail("transfer.pacing.clean-temp-item");
@@ -213,7 +218,8 @@ namespace luciole::transfer {
       struct stat current{};
       if (::fstatat(stage.parent.get(), stage.name.c_str(), &current, AT_SYMLINK_NOFOLLOW) != 0
           || !sameIdentity(current, stage.identity)
-          || !sameIdentity(current, statFd(stage.directory.get()))) {
+          || !sameIdentity(current, statFd(stage.directory.get()))
+          || !sameMount(stage.parent.get(), stage.directory.get())) {
         throwFileError(FileErrorKind::Changed, i18n::tr("transfer.pacing.private-changed"));
       }
       for (const auto& entry : children(stage.directory.get())) {

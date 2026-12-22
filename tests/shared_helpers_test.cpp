@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <glib.h>
+#include <latch>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -101,14 +102,25 @@ namespace {
     luciole::ConflictGate<Question, int> gate;
     luciole::CancelToken token;
     std::optional<int> answer = 0;
-    std::thread worker([&] { answer = gate.ask({}, token, [] {}); });
-    while (!gate.pending()) {
-      std::this_thread::yield();
-    }
-    const auto id = gate.pending()->id;
+    // Poll again after the answer is accepted but before the worker can consume it.
+    std::latch published{1}, resume{1};
+    std::thread worker([&] {
+      answer = gate.ask({}, token, [&] {
+        published.count_down();
+        resume.wait();
+      });
+    });
+    published.wait();
+    const auto question = gate.pending();
+    TEST_CHECK(question);
+    const auto id = question->id;
     TEST_CHECK(!gate.resolve(id + 1, 3, [](const Question&) { return true; }));
     TEST_CHECK(!gate.resolve(id, 3, [](const Question&) { return false; }));
+    TEST_CHECK(gate.pending());
     TEST_CHECK(gate.resolve(id, 3, [](const Question&) { return true; }));
+    TEST_CHECK(!gate.pending());
+    TEST_CHECK(!gate.resolve(id, 4, [](const Question&) { return true; }));
+    resume.count_down();
     worker.join();
     TEST_CHECK(answer == 3 && !gate.pending());
 

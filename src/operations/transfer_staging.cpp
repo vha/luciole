@@ -136,16 +136,35 @@ namespace luciole::transfer {
       }
     }
 
+    // Moves without an Undo receipt still need a revision for every staged entry.
+    Tree captureOutput(int parent, const std::string& name, const Tree& source, Work& work) {
+      work.check();
+      Tree output{name, info(parent, name), {}};
+      if ((output.metadata.st_mode & S_IFMT) != (source.metadata.st_mode & S_IFMT)
+          || (S_ISREG(source.metadata.st_mode) && output.metadata.st_size != source.metadata.st_size)) {
+        throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.destination-changed"));
+      }
+      if (S_ISDIR(source.metadata.st_mode)) {
+        const auto folder = directory(parent, name);
+        output.children.reserve(source.children.size());
+        for (const auto& child : source.children) {
+          output.children.push_back(captureOutput(folder.get(), work.target(child.name), child, work));
+        }
+      }
+      return output;
+    }
+
     void queueSourceRemoval(
-        Node& node, const Tree& tree, Writeback::Volume& destination, std::shared_ptr<const CopiedMoveEffect> proof,
-        Work& work
+        Node& node, Tree tree, Writeback::Volume& destination, std::shared_ptr<const CopiedMoveEffect> proof,
+        std::optional<Tree> output, Work& work
     ) {
       work.pendingMoves.push_back(
           {.node = &node,
-           .tree = tree,
+           .tree = std::move(tree),
            .destination = &destination,
            .outcome = TransferOutcome::Moved,
-           .proof = std::move(proof)}
+           .proof = std::move(proof),
+           .output = std::move(output)}
       );
     }
 
@@ -173,11 +192,15 @@ namespace luciole::transfer {
       work.check();
       source.metadata = work.expected(source.metadata);
       requireUnchanged(source.metadata, info(source.parent.get(), source.name));
-      const bool sameFolder = sameIdentity(statFd(source.parent.get()), statFd(destination));
+      const auto folder = statFd(destination);
+      const bool sameFolder = sameIdentity(statFd(source.parent.get()), folder);
       if (sameFolder
           && action == TransferAction::Move
           && (!work.exactTarget || work.exactTarget->basename() == source.location.basename())) {
         return {sameFolder, true};
+      }
+      if (action != TransferAction::Copy && work.writeback.classify(destination, folder.st_dev).rclone) {
+        throwFileError(FileErrorKind::Unsupported, i18n::tr("transfer.staging.rclone-copy-only"));
       }
       if (S_ISDIR(source.metadata.st_mode) && hasAncestor(destination, source.metadata)) {
         throwFileError(FileErrorKind::WouldRecurse, i18n::tr("transfer.staging.into-itself"));
@@ -204,6 +227,12 @@ namespace luciole::transfer {
           requireUnchanged(source.metadata, info(source.parent.get(), source.name));
           requireUnchanged(*replace, info(destination, target));
           if (renameExchange(source.parent.get(), source.name.c_str(), destination, target.c_str()) != 0) {
+            if (errno == EINVAL || errno == EOPNOTSUPP || errno == ENOSYS) {
+              if (work.discardPreparedMove) {
+                work.discardPreparedMove(proof);
+              }
+              throwFileError(FileErrorKind::Unsupported, i18n::tr("transfer.staging.replace-unsupported"));
+            }
             if (errno != EXDEV) {
               fail("transfer.staging.exchange-failed");
             }
@@ -271,6 +300,72 @@ namespace luciole::transfer {
       return NativeMove::Retry;
     }
 
+    // A collision can go back to the conflict dialog only before the first public name exists.
+    std::optional<TransferResult>
+    copyExclusively(const Node& node, const std::string& target, std::string_view partialKey, const auto& create) {
+      TransferResult result{node.source.location};
+      const auto path = node.destination->location.child(target);
+      bool published = false;
+      try {
+        create(published, path);
+        validateBindings(node.source, *node.destination);
+        result.outcome = TransferOutcome::Copied;
+      } catch (const std::exception&) {
+        auto error = currentFileError();
+        if (!published) {
+          if (error.kind == FileErrorKind::Exists) {
+            return std::nullopt;
+          }
+          throw;
+        }
+        result.outcome = TransferOutcome::Partial;
+        error.message = i18n::tr(partialKey, "path", path.uri(), "error", error.message);
+        result.error = std::move(error);
+      }
+      result.destination = path;
+      return result;
+    }
+
+    std::optional<TransferResult>
+    copyToRclone(const Node& node, int destination, const std::string& target, Writeback::Volume& volume, Work& work) {
+      const auto& source = node.source;
+      work.metadataIncomplete = false;
+      auto result =
+          copyExclusively(node, target, "transfer.staging.rclone-partial", [&](bool& published, const Location&) {
+            const PacingScope pacing(work, volume);
+            const auto tree = copyTree(source.parent.get(), source.name, destination, target, work, 0, &published);
+            requireUnchanged(source.metadata, tree.metadata);
+            verifyTree(source.parent.get(), tree, work);
+          });
+      if (result) {
+        // Even a mixed merge must not offer Undo for only the staged part of the job.
+        work.operationHistory = nullptr;
+        if (!result->error && work.metadataIncomplete) {
+          result->error = FileError{FileErrorKind::Unsupported, i18n::tr("transfer.staging.xattrs-unsupported")};
+        }
+      }
+      return result;
+    }
+
+    enum class Placement { Renamed, Conflict };
+    Placement placeStaged(const Stage& stage, int destination, const std::string& target, bool replacing) {
+      const int status = replacing ? renameExchange(stage.fd(), "item", destination, target.c_str())
+                                   : renameNoReplace(stage.fd(), "item", destination, target.c_str());
+      if (status == 0) {
+        return Placement::Renamed;
+      }
+      const int error = errno;
+      if (error == EEXIST || (replacing && error == ENOENT)) {
+        return Placement::Conflict;
+      }
+      // No-replace renames have a fallback (renameNoReplace); an atomic exchange has none.
+      if (replacing && (error == EINVAL || error == EOPNOTSUPP || error == ENOSYS)) {
+        throwFileError(FileErrorKind::Unsupported, i18n::tr("transfer.staging.replace-unsupported"));
+      }
+      errno = error;
+      fail("transfer.staging.place-failed");
+    }
+
     TransferResult transferItem(Node& node, int destination, TransferAction action, Work& work) {
       auto& source = node.source;
       const auto& binding = *node.destination;
@@ -284,7 +379,8 @@ namespace luciole::transfer {
         }
         const bool sameFolder = prepared.sameFolder;
         Writeback::Volume* volume = nullptr;
-        std::string target = work.exactTarget && node.depth == 0 ? *work.exactTarget->basename() : source.name;
+        std::string target =
+            work.exactTarget && node.depth == 0 ? *work.exactTarget->basename() : work.target(source.name);
         bool keepBoth = sameFolder && !work.exactTarget, merging = false, forcePrompt = false;
         std::uint64_t number = 0;
         std::optional<struct stat> replace;
@@ -294,6 +390,15 @@ namespace luciole::transfer {
               )) {
             result.outcome = Skipped;
             return result;
+          }
+          // Finish a prior move before this job changes its published tree through Merge or Replace.
+          if (replace && !work.pendingMoves.empty()) {
+            const auto path = binding.location.child(target);
+            if (std::ranges::any_of(work.pendingMoves, [&](const PendingMove& pending) {
+                  return pending.node->result.destination == path;
+                })) {
+              flushMoves(work);
+            }
           }
           if (merging) {
             if (!unchanged(*replace, info(destination, target))) {
@@ -306,6 +411,19 @@ namespace luciole::transfer {
           }
           volume = &work.writeback.observe(destination, binding.metadata.st_dev);
           validateBindings(source, binding);
+          if (volume->rclone) {
+            if (replace) {
+              return {
+                  source.location, Failed,
+                  FileError{FileErrorKind::Unsupported, i18n::tr("transfer.staging.rclone-replace")}
+              };
+            }
+            if (auto copied = copyToRclone(node, destination, target, *volume, work)) {
+              return std::move(*copied);
+            }
+            forcePrompt = true;
+            continue;
+          }
           if (work.operationHistory) {
             work.operationHistory->beforeTransfer(source.location, binding.location.child(target));
           }
@@ -320,6 +438,7 @@ namespace luciole::transfer {
             break;
           }
         }
+        // Checkpoint earlier copies before creating this stage, so it cannot join a copied ancestor's manifest.
         if (action != TransferAction::Move && work.checkpointCopy) {
           work.checkpointCopy(binding.location.child(target), replace.has_value());
         }
@@ -383,40 +502,33 @@ namespace luciole::transfer {
               work.writeback.pin(*volume, destination);
               work.writeback.flush(*volume);
             }
+            const auto path = binding.location.child(target);
             auto copyProof = action != TransferAction::Move && work.prepareCopy
-                ? work.prepareCopy(
-                      source.index, binding.location.child(target), destination, stage.fd(), replace.has_value()
-                  )
+                ? work.prepareCopy(source.index, path, destination, stage.fd(), replace.has_value())
                 : nullptr;
             auto moveProof = action == TransferAction::Move && work.prepareCopiedMove
-                ? work.prepareCopiedMove(
-                      source, binding.location.child(target), destination, stage.fd(), replace.has_value()
-                  )
+                ? work.prepareCopiedMove(source, path, destination, stage.fd(), replace.has_value())
                 : nullptr;
+            std::optional<Tree> output;
+            if (action == TransferAction::Move && !moveProof) {
+              output = captureOutput(stage.fd(), "item", *tree, work);
+            }
             auto operation = work.operationHistory
-                ? work.operationHistory->prepareNative(
-                      source.location, binding.location.child(target), stage.fd(), "item"
-                  )
+                ? work.operationHistory->prepareNative(source.location, path, stage.fd(), "item")
                 : nullptr;
             work.check();
             checkReplacementSource(source, action, replace);
-            const auto placed = replace ? renameExchange(stage.fd(), "item", destination, target.c_str())
-                                        : renameNoReplace(stage.fd(), "item", destination, target.c_str());
-            if (placed != 0) {
-              if (errno == EEXIST || (replace && errno == ENOENT)) {
-                replace.reset();
-                if (!chooseTarget(
-                        source, destination, work, target, keepBoth, number, replace, merging, binding, true
-                    )) {
-                  result.outcome = Skipped;
-                  break;
-                }
-                continue;
+            const auto placed = placeStaged(stage, destination, target, replace.has_value());
+            if (placed != Placement::Renamed) {
+              replace.reset();
+              if (!chooseTarget(source, destination, work, target, keepBoth, number, replace, merging, binding, true)) {
+                result.outcome = Skipped;
+                break;
               }
-              fail("transfer.staging.place-failed");
+              continue;
             }
             published = true;
-            result.destination = binding.location.child(target);
+            result.destination = path;
             work.writeback.published(*volume, node.result, action == TransferAction::Move);
             if (replace && volume->removable) {
               stage.flushReplacement(work.writeback, *volume);
@@ -434,7 +546,15 @@ namespace luciole::transfer {
             }
             if (action == TransferAction::Move) {
               // The sources go only after the published copy is durable; flushMoves() syncs a batch at once.
-              queueSourceRemoval(node, *tree, *volume, std::move(moveProof), work);
+              if (output) {
+                const auto current = info(destination, target);
+                if (!sameRenamedRevision(output->metadata, current, replace.has_value())) {
+                  throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.destination-changed"));
+                }
+                output->metadata = current;
+                output->name = target;
+              }
+              queueSourceRemoval(node, std::move(*tree), *volume, std::move(moveProof), std::move(output), work);
               deferred = true;
               result.outcome = Moved;
             }
@@ -509,18 +629,22 @@ namespace luciole::transfer {
       }
       using enum TransferOutcome;
       auto& source = node.source;
+      const auto existingName = work.target(source.name);
       TransferResult result{source.location};
-      result.destination = node.destination->location.child(source.name);
+      result.destination = node.destination->location.child(existingName);
       bool finishedChildren = false;
       try {
         work.check();
         validateBindings(source, *node.destination);
         auto input = directory(source.parent.get(), source.name);
+        if (action == TransferAction::Move && !sameMount(source.parent.get(), input.get())) {
+          throwFileError(FileErrorKind::NotMounted, i18n::tr("transfer.copy.crosses-mount"));
+        }
         if (!sameIdentity(statFd(input.get()), source.metadata)
             || !sameIdentity(info(source.parent.get(), source.name), source.metadata)) {
           throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.source-changed"));
         }
-        auto output = directory(destination, source.name);
+        auto output = directory(destination, existingName);
         if (!sameIdentity(existing, statFd(output.get()))) {
           throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.destination-changed"));
         }
@@ -535,14 +659,14 @@ namespace luciole::transfer {
             work.prepareMerge(*result.destination);
           }
           requireUnchanged(source.metadata, statFd(input.get()));
-          requireUnchanged(existing, info(destination, source.name));
+          requireUnchanged(existing, info(destination, existingName));
           auto names = children(input.get(), 16384 - work.mergedItems);
           if (node.depth >= 256 || names.size() > 16384 - work.mergedItems) {
             throwFileError(FileErrorKind::Unsupported, i18n::tr("transfer.merge.limit"));
           }
           work.mergedItems += names.size();
           std::ranges::sort(names);
-          const auto childPath = *node.destination->location.nativePath() + "/" + source.name;
+          const auto childPath = *node.destination->location.nativePath() + "/" + existingName;
           auto target = std::make_shared<const Destination>(
               Destination{Location::fromPath(childPath), existing, node.destination}
           );
@@ -661,6 +785,9 @@ namespace luciole::transfer {
     }
     try {
       m_fd = directory(parent, m_name);
+      if (!sameMount(parent, m_fd.get())) {
+        throwFileError(FileErrorKind::Changed, i18n::tr("transfer.pacing.private-crossed-fs"));
+      }
     } catch (...) {
       ::unlinkat(parent, m_name.c_str(), AT_REMOVEDIR);
       throw;
@@ -726,19 +853,24 @@ namespace luciole::transfer {
     }
   }
 
-  PacingScope::PacingScope(Work& work, Stage& stage, Writeback::Volume& volume)
-      : m_work(work), m_stage(stage), m_previousPaceLimit(std::exchange(work.paceLimit, volume.paceLimit)),
+  PacingScope::PacingScope(Work& work, Writeback::Volume& volume)
+      : m_work(work), m_previousPaceLimit(std::exchange(work.paceLimit, volume.paceLimit)),
         m_previousRangeSyncUnsupported(std::exchange(work.rangeSyncUnsupported, &volume.rangeSyncUnsupported)),
         m_previousOps(std::exchange(work.writebackOps, &work.writeback.ops)),
-        m_previousPrepare(std::exchange(work.prepareAsyncStage, [&stage] { stage.prepareAsyncCleanup(); })) {}
+        m_previousPrepare(std::exchange(work.prepareAsyncStage, {})) {}
+
+  PacingScope::PacingScope(Work& work, Stage& stage, Writeback::Volume& volume) : PacingScope(work, volume) {
+    m_stage = &stage;
+    work.prepareAsyncStage = [&stage] { stage.prepareAsyncCleanup(); };
+  }
 
   PacingScope::~PacingScope() {
     m_work.paceLimit = m_previousPaceLimit;
     m_work.rangeSyncUnsupported = m_previousRangeSyncUnsupported;
     m_work.writebackOps = m_previousOps;
     m_work.prepareAsyncStage = std::move(m_previousPrepare);
-    if (auto pending = std::exchange(m_work.abandonedCleanup, {})) {
-      pending->attachStage(m_stage.detachForCleanup());
+    if (auto pending = std::exchange(m_work.abandonedCleanup, {}); pending && m_stage) {
+      pending->attachStage(m_stage->detachForCleanup());
     }
   }
 
@@ -828,8 +960,9 @@ namespace luciole::transfer {
         throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.destination-changed-retry"));
       }
       node.mergeSummary = false;
+      work.portableNames = work.writeback.refusesWindowsNames(destination.get());
       if (node.merging) {
-        const auto existing = info(destination.get(), node.source.name);
+        const auto existing = info(destination.get(), work.target(node.source.name));
         // The child destination retains the original merge target's identity.
         validateDestination(*node.mergeTarget);
         node.result = merge(node, destination.get(), action, work, existing);
@@ -889,6 +1022,15 @@ namespace luciole::transfer {
         verifyTree(parent.get(), move.tree, work);
         if (move.proof) {
           move.proof->beforeSourceRemoval(work.token);
+        } else {
+          const auto& binding = *move.node->destination;
+          validateDestination(binding);
+          const auto output =
+              opened(::open(binding.location.nativePath()->c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+          if (!sameIdentity(statFd(output.get()), binding.metadata)) {
+            throwFileError(FileErrorKind::Changed, i18n::tr("transfer.staging.destination-replaced"));
+          }
+          verifyTree(output.get(), *move.output, work);
         }
         removeSource(parent.get(), move.tree, work);
         if (work.operationHistory) {

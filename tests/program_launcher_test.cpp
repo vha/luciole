@@ -34,7 +34,8 @@ namespace {
     std::vector<Json> result;
     std::ifstream file(log);
     std::string line;
-    while (std::getline(file, line)) {
+    // The child may still be writing the last record. Wait for its terminating newline.
+    while (std::getline(file, line) && !file.eof()) {
       result.push_back(Json::parse(line));
     }
     return result;
@@ -293,6 +294,8 @@ namespace {
     g_setenv("NF_EXEC_BINARY_FIXTURE", "1", true);
     const auto argument = Location::fromPath((f.root / "literal ' % 日本語.txt").native());
     const auto launched = f.run(*prepared, {argument}, false, "binary-open-token");
+    // A program that watches its parent must not depend on the lifetime of a launch worker.
+    TEST_CHECK(launched.at("parent") != ::getpid());
     TEST_CHECK(launched["argv"] == Json::array({hex(binary.native()), hex(*argument.nativePath())}));
     TEST_CHECK(launched["cwd"] == hex(*f.cwd.nativePath()) && launched["token"] == "binary-open-token");
     TEST_CHECK(launched["startup"].is_null() && !fs::exists(f.root / "working/CANARY"));
@@ -438,6 +441,8 @@ namespace {
     listing = listScripts({});
     fs::rename(directory, directory.parent_path() / "old-scripts");
     fs::create_directory(directory);
+    // A group-writable replacement would fail the permission check before the identity check.
+    TEST_CHECK(::chmod(directory.c_str(), 0700) == 0);
     fails(FileErrorKind::Changed, [&] { f.run(listing.items[0]); });
     for (int i = 0; i < 70; ++i) {
       write(directory / ("script-" + std::to_string(i)), f.recorder, true);
@@ -462,7 +467,7 @@ int main(int argc, char** argv) {
       return text ? Json(text) : Json(nullptr);
     };
     std::ofstream(g_getenv("NF_EXEC_TEST_LOG"), std::ios::app)
-        << Json{{"argv", arguments}, {"cwd", hex(fs::current_path().native())}, {"token", value("XDG_ACTIVATION_TOKEN")}, {"startup", value("DESKTOP_STARTUP_ID")}}
+        << Json{{"argv", arguments}, {"parent", ::getppid()}, {"cwd", hex(fs::current_path().native())}, {"token", value("XDG_ACTIVATION_TOKEN")}, {"startup", value("DESKTOP_STARTUP_ID")}}
                .dump()
         << '\n';
     return 0;

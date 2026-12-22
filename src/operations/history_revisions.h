@@ -76,6 +76,7 @@ namespace luciole {
       }
       if (const auto found = m_known.find({actual.st_dev, actual.st_ino}); found != m_known.end()) {
         auto result = found->second;
+        // An owned unlink removes exactly one link and a rename keeps the count; anything else is an external edit.
         if (removed ? result.st_nlink == 0 || actual.st_nlink != result.st_nlink - 1
                     : actual.st_nlink != result.st_nlink) {
           throwFileError(FileErrorKind::Changed, i18n::tr("jobs.history.hard-link-owner"));
@@ -83,6 +84,7 @@ namespace luciole {
         result.st_ctim = actual.st_ctim;
         result.st_nlink = actual.st_nlink;
         require(result, actual);
+        // Forget a fully unlinked inode so a later file reusing its number cannot inherit this proof.
         if (actual.st_nlink == 0) {
           m_known.erase(found);
         } else {

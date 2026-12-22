@@ -180,6 +180,7 @@ void luciole::ParallelTreeWalk::listChildren(WalkThread& thread, const FolderTas
     ~LevelGuard() { --level; }
   } guard{thread.m_level};
   while (!interrupted()) {
+    // The raw syscall: musl exposes neither glibc's getdents64 wrapper nor dirent64.
     const auto filled = ::syscall(SYS_getdents64, folder->get(), buffer, kListingBufferBytes);
     if (filled <= 0) {
       if (filled < 0) {

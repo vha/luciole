@@ -80,6 +80,7 @@ namespace {
       fields.push_back({i18n::tr("properties.link.resolved-target"), target.get()});
     }
     struct stat named{};
+    // Publish only if the link's own inode and change time still match the no-follow query.
     if (g_cancellable_is_cancelled(cancel) || ::lstat(path.c_str(), &named) < 0 || !sameDescriptor(named, info)) {
       return {};
     }

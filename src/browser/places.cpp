@@ -45,6 +45,9 @@ std::vector<luciole::UserPlace> luciole::configuredUserPlaces() {
       Special{G_USER_DIRECTORY_MUSIC, "sidebar.place.music", "music"},
       Special{G_USER_DIRECTORY_PICTURES, "sidebar.place.pictures", "photo"},
       Special{G_USER_DIRECTORY_VIDEOS, "sidebar.place.videos", "video"},
+#if GLIB_CHECK_VERSION(2, 90, 0)
+      Special{G_USER_DIRECTORY_PROJECTS, "sidebar.place.projects", "folder-code"},
+#endif
       Special{G_USER_DIRECTORY_PUBLIC_SHARE, "sidebar.place.public", "users"},
       Special{G_USER_DIRECTORY_TEMPLATES, "sidebar.place.templates", "file-plus"},
   };

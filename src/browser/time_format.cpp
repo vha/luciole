@@ -58,6 +58,7 @@ namespace {
       const int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
       const auto time = includeSeconds ? std::format("{}:{:02d}:{:02d}", hour12, minute, second)
                                        : std::format("{}:{:02d}", hour12, minute);
+      // Not locale %p: locales with empty am_pm strings would drop the period.
       return i18n::tr(hour24 >= 12 ? "view.time.pm" : "view.time.am", "time", time);
     }
     if (includeSeconds) {

@@ -31,6 +31,8 @@ void luciole::BrowserController::sessionChanged() {
     return;
   }
   const auto& snapshot = m_session.snapshot();
+  // Only NotMounted starts one mount per explicit attempt; other errors, unsupported protocols included, never retry
+  // authentication.
   if (!m_mountAttempted
       && snapshot.location
       && !snapshot.location->isNative()

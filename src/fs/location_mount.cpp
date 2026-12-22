@@ -70,6 +70,7 @@ struct luciole::LocationMount::State : std::enable_shared_from_this<State> {
     }
     const GErrorPtr held(error);
     const auto current = request->state.lock();
+    // A cancelled or replaced request never navigates, even when the provider reports a late success.
     if (!current || current->cancellable.get() != request->token.get()) {
       return;
     }

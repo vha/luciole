@@ -268,6 +268,8 @@ void MillerView::synchronize() {
         markLayoutDirty();
       }
     });
+    handle->setOnEnter([this](const InputArea::PointerData&) { markLayoutDirty(); });
+    handle->setOnLeave([this] { markLayoutDirty(); });
     handle->setOnKeyboardModalityChange([this] { markLayoutDirty(); });
     handle->setOnMotion([this, id, handle](const InputArea::PointerData& data) {
       const auto index = indexOf(id);

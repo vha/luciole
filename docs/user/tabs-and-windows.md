@@ -13,10 +13,17 @@ Each tab holds one or two browsing panes. Navigation, search, selection and scro
 | New tab / New window | `Ctrl+T` / `Ctrl+N` |
 | Duplicate tab / Reopen closed tab | `Ctrl+Shift+D` / `Ctrl+Shift+T` |
 | Close tab / Close focused split pane | `Ctrl+W` / `Ctrl+Alt+W` |
+| Close window | `Ctrl+Shift+W` |
 | Next / Previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Toggle split / Switch pane | `F3` / `F6` |
 
 The tab bar is shown even with one tab. **Settings → Appearance → Always Show Tab Bar** can hide it, and **Center Tabs** groups the tabs in its middle. When tabs do not fit, scroll the bar with the mouse wheel or rest the pointer near either end.
+
+You can spread up to 32 open tabs across your windows. At the tab limit, you can still move a tab into its own window.
+
+Each pane uses one of 64 browser pages. Recently closed tabs keep their pages so you can reopen them. If you reach the page limit, press `F3` in a split tab to free a page.
+
+The main menu also ends with **Close Window**.
 
 `Ctrl+T`, the plus button, **New Tab** menu actions, duplicating and reopening always switch to the new tab.
 
@@ -43,6 +50,8 @@ Press `F3` to show a second pane in the current tab, and `F3` again to close it.
 With **Single Window** on, or with only one tab, the drop stays in the tab bar. `Escape` cancels the drag.
 
 The empty part of the tab bar acts as the window's title bar: drag to move the window, double-click to maximize or restore it, right-click for the compositor's window menu. Some compositors offer no menu.
+
+When Luciole draws its own title bar, as it always does on GNOME or with **Settings → Appearance → Use System Title Bar and Borders** off, drag the window's edges or corners to resize it. The pointer turns into a resize arrow over them.
 
 ## Keep everything in one window
 

@@ -29,6 +29,8 @@ namespace {
   constexpr ImageType kImageTypes[] = {{"image/png", "png"},    {"image/jpeg", "jpg"}, {"image/webp", "webp"},
                                        {"image/gif", "gif"},    {"image/bmp", "bmp"},  {"image/tiff", "tiff"},
                                        {"image/svg+xml", "svg"}};
+  // Archivers can materialize files only after a receiver asks for their URI list, so dropped lists get far
+  // longer than the ordinary clipboard read deadline.
   constexpr auto kFileDropReadTimeout = std::chrono::seconds(120);
   struct DragIcon {
     wl_surface* surface = nullptr;

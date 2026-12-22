@@ -160,7 +160,7 @@ jobs:
             --env CCACHE_MAXSIZE=400M \
             --env CFLAGS=-g0 --env CXXFLAGS=-g0 \
             --env CC_LD=mold --env CXX_LD=mold \
-            alpine:edge sh -euxc '
+            alpine:latest sh -euxc '
               apk add --no-cache \
                 build-base meson ninja pkgconf ccache mold dbus libwebp-dev \
                 wayland-dev wayland-protocols mesa-dev libxkbcommon-dev \
@@ -171,7 +171,7 @@ jobs:
               test -f /usr/include/stb_image_resize2.h
               mkdir -p /usr/local/include/stb
               ln -s /usr/include/stb_image_resize2.h /usr/local/include/stb/stb_image_resize2.h
-              meson setup build-musl --buildtype=debug \
+              meson setup build-musl --buildtype=debug -Dwerror=true \
                 -Dtests=enabled -Dnative_optimizations=false \
                 -Dbuild_revision="$BUILD_REVISION"
               meson compile -C build-musl luciole folder-totals-test disk-usage-test

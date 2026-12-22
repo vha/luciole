@@ -1,6 +1,7 @@
 #include "operations/template_catalog.h"
 
 #include "fs/background_job.h"
+#include "fs/file_metadata.h"
 #include "fs/filename.h"
 #include "i18n/i18n.h"
 
@@ -68,9 +69,10 @@ namespace {
           it.disable_recursion_pending();
           result.truncated = true;
         } else if (S_ISREG(info.st_mode)) {
+          const auto guess = guessContentType(name);
           result.items.push_back(
               {Location::fromPath(path.native()), name, filenameDisplayText(path.lexically_relative(base).native()),
-               templateRevision(info), symlink}
+               templateRevision(info), symlink, guess.mime, guess.genericIconName}
           );
         }
       }

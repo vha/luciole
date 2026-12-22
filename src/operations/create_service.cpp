@@ -26,6 +26,7 @@ namespace {
     explicit TemplateSource(luciole::DocumentTemplate source) : source(std::move(source)), file(openFile()) {
       requireCurrent();
     }
+    // Only an entry captured as a linked template follows its final link; ordinary templates still refuse one.
     luciole::Fd openFile() const {
       return luciole::checkedFd(
           ::open(
@@ -34,6 +35,7 @@ namespace {
           )
       );
     }
+    // Both the held file and a fresh open through the path must match the captured target, so a retargeted link fails.
     void requireCurrent() const {
       const auto current = openFile();
       if (luciole::templateRevision(luciole::statFd(current.get())) != source.revision

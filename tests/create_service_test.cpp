@@ -3,6 +3,7 @@
 #include "fs/gio_interop.h"
 #include "operations/create_service.h"
 #include "test_check.h"
+#include "timestamp_fixture.h"
 
 #include <algorithm>
 #include <array>
@@ -10,12 +11,10 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
-#include <linux/fs.h>
 #include <print>
 #include <stdexcept>
 #include <sys/inotify.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
 
@@ -73,19 +72,6 @@ namespace {
   private:
     GlibPollSource m_source;
   };
-  // Where renameat2 flags are rejected (NFS, many FUSE filesystems), no-replace falls back to a check and a plain
-  // rename, so racing creates of one name can both succeed.
-  bool atomicNoReplace(const fs::path& directory) {
-    const auto from = directory / ".rename-probe-from";
-    const auto to = directory / ".rename-probe-to";
-    std::ofstream(from) << "";
-    const bool supported =
-        ::syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0;
-    std::error_code ignored;
-    fs::remove(from, ignored);
-    fs::remove(to, ignored);
-    return supported;
-  }
   std::string contents(const fs::path& path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), {}};
@@ -309,7 +295,13 @@ namespace {
   luciole::DocumentTemplate documentTemplate(const fs::path& path) {
     struct stat info{};
     TEST_CHECK(::lstat(path.c_str(), &info) == 0);
-    return {location(path), path.filename().native(), path.filename().native(), luciole::templateRevision(info)};
+    return {location(path),
+            path.filename().native(),
+            path.filename().native(),
+            luciole::templateRevision(info),
+            false,
+            "",
+            ""};
   }
   void prepareDocument(Pump& pump, luciole::CreateService& service, const fs::path& parent, const fs::path& source) {
     TEST_CHECK(service.prepareTemplate(location(parent), documentTemplate(source)));
@@ -334,6 +326,8 @@ namespace {
     TEST_CHECK(!listing.error && !listing.truncated && listing.items.size() == 3);
     const auto report = std::ranges::find(listing.items, "Work/report.txt", &luciole::DocumentTemplate::label);
     TEST_CHECK(report != listing.items.end() && report->location == location(root / "Work/report.txt"));
+    TEST_CHECK(report->contentType == "text/plain");
+    TEST_CHECK(!report->genericIconName.empty());
     TEST_CHECK(std::ranges::find(listing.items, raw, &luciole::DocumentTemplate::name) != listing.items.end());
     std::ofstream(root / "added.txt") << "new";
     TEST_CHECK(pump.templates(catalog).items.size() == 4);
@@ -596,18 +590,16 @@ namespace {
     TEST_CHECK(
         service.snapshot().status == luciole::CreateStatus::Succeeded && fs::file_size(fixture.root / "retry.txt") == 0
     );
-    if (atomicNoReplace(fixture.root)) {
-      luciole::CreateService other;
-      pump.prepare(service, fixture.root, luciole::CreateKind::EmptyFile);
-      pump.prepare(other, fixture.root, luciole::CreateKind::EmptyFile);
-      TEST_CHECK(service.create("racing.txt") && other.create("racing.txt"));
-      pump.until([&] { return !service.busy() && !other.busy(); });
-      TEST_CHECK(
-          (service.snapshot().status == luciole::CreateStatus::Succeeded)
-              != (other.snapshot().status == luciole::CreateStatus::Succeeded)
-          && fs::file_size(fixture.root / "racing.txt") == 0
-      );
-    }
+    luciole::CreateService other;
+    pump.prepare(service, fixture.root, luciole::CreateKind::EmptyFile);
+    pump.prepare(other, fixture.root, luciole::CreateKind::EmptyFile);
+    TEST_CHECK(service.create("racing.txt") && other.create("racing.txt"));
+    pump.until([&] { return !service.busy() && !other.busy(); });
+    TEST_CHECK(
+        (service.snapshot().status == luciole::CreateStatus::Succeeded)
+            != (other.snapshot().status == luciole::CreateStatus::Succeeded)
+        && fs::file_size(fixture.root / "racing.txt") == 0
+    );
     pump.prepare(service, fixture.root, luciole::CreateKind::EmptyFile);
     TEST_CHECK(service.create("cancelled.txt"));
     service.cancel();
@@ -692,6 +684,7 @@ namespace {
       const auto receipt = service.snapshot().receipt;
       if (scenario == 0) {
         std::ofstream(created / "keep") << "new data";
+        test::backdate(created);
       } else if (scenario == 1) {
         std::ofstream(created) << "edited data";
       } else if (scenario == 2) {
@@ -742,16 +735,15 @@ namespace {
     TEST_CHECK(fs::is_empty(fixture.root / "output"));
     pump.replay(service);
     TEST_CHECK(service.snapshot().status == S::Succeeded && contents(fixture.root / "output/created.txt") == data);
-    struct stat before{};
-    TEST_CHECK(::stat((fixture.root / "output/created.txt").c_str(), &before) == 0);
-    std::ofstream(fixture.root / "output/created.txt") << std::string(data.size(), 'x');
-    const struct timespec times[] = {before.st_atim, before.st_mtim};
-    TEST_CHECK(::utimensat(AT_FDCWD, (fixture.root / "output/created.txt").c_str(), times, 0) == 0);
+    const auto created = fixture.root / "output/created.txt";
+    const auto before = test::fileStamp(created);
+    std::ofstream(created) << std::string(data.size(), 'x');
+    test::restoreTimesAfterEdit(created, before);
     pump.replay(service);
     TEST_CHECK(
         service.snapshot().status == S::Error && service.snapshot().error->kind == luciole::FileErrorKind::Changed
     );
-    TEST_CHECK(contents(fixture.root / "output/created.txt") == std::string(data.size(), 'x'));
+    TEST_CHECK(contents(created) == std::string(data.size(), 'x'));
   }
 
   void imageHistory(Pump& pump) {

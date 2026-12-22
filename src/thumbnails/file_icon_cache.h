@@ -18,6 +18,7 @@ namespace luciole {
     bool ready = false;
     std::string sourceKey;
     std::string revision;
+    bool hasTransparency = false; // Computed for browser thumbnails only.
   };
 
   // Main-context cache. Workers resolve/decode; cells only present prepared pixels.

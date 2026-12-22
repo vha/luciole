@@ -396,6 +396,41 @@ namespace {
     pump.drainFor(30ms);
     TEST_CHECK(revealed.empty() && browser.model().snapshot().location == child);
   }
+  void testArchiveLaunch() {
+    Fixture fixture;
+    Pump pump;
+    const auto root = Location::fromPath(fixture.path.native());
+    const auto archive = root.child("package.xdc");
+    // The local ZIP header identifies the type without a .zip suffix. ArchiveService validates the contents.
+    std::ofstream(fixture.path / "package.xdc", std::ios::binary) << "PK\003\004";
+    fs::create_directory(fixture.path / "folder.zip");
+    BrowserController browser({}, false);
+    std::vector<Location> browsed;
+    const auto browse = [&](const Location& file) { browsed.push_back(file); };
+    browser.openLaunchLocation(archive, browse);
+    pump.until([&] { return browser.model().snapshot().location.has_value(); });
+    pump.ready(browser);
+    TEST_CHECK(browser.model().snapshot().location == root && !browser.canBack());
+    TEST_CHECK(browsed == std::vector{archive});
+
+    const auto folder = root.child("folder.zip");
+    browser.openLaunchLocation(folder, browse);
+    pump.until([&] { return browser.model().snapshot().location == folder; });
+    pump.ready(browser);
+    TEST_CHECK(browsed == std::vector{archive});
+
+    // Hold the launch reply until after navigation, even when the MIME lookup has already finished.
+    auto* context = g_main_context_new();
+    g_main_context_push_thread_default(context);
+    browser.openLaunchLocation(archive, browse);
+    g_main_context_pop_thread_default(context);
+    pump.until([&] { return g_main_context_pending(context); });
+    browser.open(root.child("child"));
+    TEST_CHECK(g_main_context_iteration(context, false));
+    g_main_context_unref(context);
+    pump.ready(browser);
+    TEST_CHECK(browser.model().snapshot().location == root.child("child") && browsed == std::vector{archive});
+  }
   void testRecursiveSearch() {
     Fixture fixture;
     Fixture outside;
@@ -1476,6 +1511,7 @@ int main() {
     testNavigation();
     testFailureAndLiveUpdates();
     testTypedFilePaths();
+    testArchiveLaunch();
     testRecursiveSearch();
     testBackupPolicyAndSearch();
     testSearchLifetimeAndPartialFailure();

@@ -61,7 +61,7 @@
       "needs-native": "Deschide mai întâi un dosar nativ disponibil.",
       "needs-open": "Deschide mai întâi un dosar.",
       "needs-phone-storage": "Deschide mai întâi un spațiu de stocare pe telefon.",
-      "needs-supported": "Deschide mai întâi un dosar local sau la distanță acceptat.",
+      "needs-supported": "Deschideți mai întâi un dosar local, de pe dispozitiv sau dintr-o locație la distanță acceptată.",
       "normal-access": "Revino la accesul normal",
       "open-admin": "Deschide ca administrator",
       "open-individually": "Deschide dosarele individual.",
@@ -79,6 +79,7 @@
       "add-separator": "Adaugă separator dedesubt",
       "change-icon": "Schimbă pictograma…",
       "close-pane": "Închide panoul",
+      "close-window": "Închide fereastra",
       "copy-location": "Copiază locația",
       "copy-other-pane": "Copiază în celălalt panou",
       "empty-trash": "Golește coșul…",
@@ -109,6 +110,7 @@
       "reset-column-visibility": "Resetează vizibilitatea coloanelor",
       "reset-column-width": "Resetează lățimea coloanei",
       "reset-column-widths": "Resetează toate lățimile coloanelor",
+      "search-field": "Câmp de căutare",
       "separator-missing": "Acest separator nu mai este disponibil.",
       "show-all-columns": "Afișează toate coloanele",
       "sibling-folders": "Dosare surori",
@@ -207,7 +209,7 @@
       "label": "Selecție…",
       "listing-unavailable": "Listarea nu este disponibilă pentru selecție.",
       "metadata-missing": "Metadatele elementului nu sunt disponibile. Reîmprospătează și încearcă din nou.",
-      "needs-accessible": "Selectează fișiere sau dosare locale accesibile ori la distanță acceptate, din afara coșului.",
+      "needs-accessible": "Selectați fișiere sau dosare accesibile, locale, de pe dispozitiv sau dintr-o locație la distanță acceptată, aflate în afara Coșului de gunoi.",
       "needs-item": "Selectează mai întâi un element.",
       "needs-link": "Selectează o legătură.",
       "needs-local-idle": "Selectează un dosar local și așteaptă terminarea operațiunilor de fișiere.",
@@ -240,7 +242,7 @@
       "empty": "Golește coșul…",
       "loading": "Așteaptă până când coșul termină încărcarea.",
       "move": "Mută la coș",
-      "needs-deletable": "Selectează elemente native care pot fi șterse, din afara coșului.",
+      "needs-deletable": "Selectați elementele care pot fi șterse dintr-o locație acceptată.",
       "needs-trashed": "Selectează mai întâi elemente direct din coș.",
       "origin-unavailable": "Locația originală nu este disponibilă.",
       "origin-unavailable-some": "Locația originală nu este disponibilă pentru unul sau mai multe elemente selectate.",
@@ -482,6 +484,7 @@
       "command-required": "Arhivele 7z și RAR criptate necesită instalarea comenzii 7-Zip (7zz sau 7z).",
       "encrypted-links-unsupported": "Metadatele legăturilor 7z criptate nu sunt încă acceptate.",
       "extract-limit": "Comanda 7-Zip nu a putut extrage această arhivă în limitele sale.",
+      "header-invalid": "Antetul arhivei 7z este deteriorat sau incomplet.",
       "header-unlock-failed": "Nu s-a putut debloca antetul 7z.",
       "listing-invalid": "Comanda 7-Zip a returnat o listare nevalidă.",
       "members-unlock-failed": "Nu s-au putut debloca membrii 7z selectați.",
@@ -893,6 +896,7 @@
     },
     "kind": {
       "archive": "Operațiune de arhivare",
+      "archive-drag": "Pregătiți arhiva pentru tragere",
       "batch-rename": "Redenumire în lot",
       "copy": "Copiere fișiere",
       "create-document": "Creare document",
@@ -1477,8 +1481,10 @@
     "panel": {
       "calculating": "Se calculează…",
       "close": "Închide previzualizarea",
+      "collapse-text-preview": "Restrângeți previzualizarea textului",
       "contents": "Conținut",
       "empty": "Selectează un element pentru previzualizare",
+      "expand-text-preview": "Extindeți previzualizarea textului",
       "file-size": "Dimensiunea fișierului",
       "open-with": "Deschide cu…",
       "partial": "Rezultat parțial",
@@ -1917,7 +1923,7 @@
       "label": "Meniuri contextuale compacte"
     },
     "confirm-deletion": {
-      "hint": "Întreabă înainte de a șterge fără coș; Golirea coșului întreabă întotdeauna",
+      "hint": "Solicitați confirmarea înainte de ștergerea definitivă; dacă Coșul de gunoi nu este disponibil sau se utilizează acțiunea „Goliți Coșul de gunoi”, confirmarea este întotdeauna necesară.",
       "label": "Confirmă ștergerea definitivă"
     },
     "confirm-removal": {
@@ -2143,6 +2149,10 @@
       "placeholder": "Caută setări",
       "title": "Setări - Căutare"
     },
+    "search-field": {
+      "hint": "Apare în continuare la căutare sau filtrare",
+      "label": "Фильтры поиска"
+    },
     "section": {
       "appearance": "Aspect",
       "file-picker": "Selector de fișiere",
@@ -2161,7 +2171,7 @@
       "label": "Afișează fișierele de rezervă (*~)"
     },
     "show-delete": {
-      "hint": "Shift+Delete funcționează oricum",
+      "hint": "Afișați această acțiune și în locurile în care este disponibilă acțiunea „Mutați în Coșul de gunoi”.",
       "label": "Afișează Șterge definitiv în meniurile contextuale"
     },
     "show-drives": {
@@ -2468,6 +2478,7 @@
       "home": "Acasă",
       "music": "Muzică",
       "pictures": "Imagini",
+      "projects": "Proiecte",
       "public": "Public",
       "templates": "Șabloane",
       "trash": "Coș",
@@ -2651,6 +2662,7 @@
       "clone-failed": "Nu s-a putut clona sursa",
       "close-failed": "Nu s-a putut închide fișierul copiat",
       "copy-failed": "Nu s-a putut copia sursa",
+      "crosses-mount": "Nu se pot elimina elemente aflate de cealaltă parte a unei limite de montare.",
       "inspect-failed": "Nu s-a putut inspecta elementul",
       "inspect-parent-failed": "Nu s-a putut inspecta dosarul părinte",
       "link-metadata-failed": "Nu s-au putut păstra metadatele legăturii",
@@ -2662,6 +2674,7 @@
       "read-folder-failed": "Nu s-a putut citi dosarul",
       "readlink-failed": "Nu s-a putut citi legătura simbolică",
       "remove-source-failed": "Nu s-a putut elimina sursa copiată",
+      "size-mismatch": "Dimensiunea fișierului copiat nu corespunde cu cea a sursei.",
       "source-changed": "Sursa s-a modificat în timpul transferului.",
       "source-folder-changed": "Dosarul sursă s-a modificat.",
       "special-file": "Fișierele speciale nu pot fi transferate.",
@@ -2743,7 +2756,7 @@
       "request-extraction": "Nu s-a putut solicita extragerea: {error}",
       "trash-move-start": "Nu s-a putut începe mutarea elementelor din coș.",
       "trash-source": "Mută elementele direct din coș într-un dosar local.",
-      "unsupported-location": "Transferurile de fișiere acceptă dosare locale și dosare SFTP, SMB sau WebDAV montate, în afara coșului."
+      "unsupported-location": "Transferurile de fișiere necesită locații locale, dispozitive sau locații la distanță montate și acceptate, aflate în afara Coșului de gunoi."
     },
     "history-tree": {
       "cancelled": "Captura istoricului transferului a fost anulată.",
@@ -2821,7 +2834,10 @@
       "destination-changed": "Dosarul destinație s-a modificat în timpul descărcării.",
       "destination-contains-source": "Un dosar destinație conține o sursă selectată.",
       "destination-publish-changed": "Dosarul destinație s-a modificat în timpul publicării.",
+      "device-publication-uncertain": "Este posibil ca destinația de pe dispozitiv să fie incompletă. Verificați {path} înainte de a reîncerca.",
       "device-source": "Fișierele de pe telefoane și aparate foto pot fi doar copiate sau mutate în dosare locale.",
+      "device-source-protected": "Acest element de pe dispozitiv nu poate fi eliminat din locația originală.",
+      "device-symlink": "Legăturile simbolice nu pot fi transferate pe un dispozitiv MTP.",
       "empty-folder-remains": "Un dosar gol rămâne la {path}",
       "entry-limit": "Limita de intrări a transferului a fost atinsă.",
       "failed": "Operațiunea furnizorului a eșuat.",
@@ -2852,13 +2868,14 @@
       "symlink-failed": "Nu s-a putut crea legătura simbolică",
       "symlink-namespace": "Legăturile simbolice necesită același spațiu de nume local sau de server SFTP.",
       "too-many-sources": "Prea multe surse de transfer.",
-      "unsupported-location": "Acest transfer necesită locații locale sau locații SFTP, SMB sau WebDAV montate."
+      "unsupported-location": "Acest transfer necesită locații locale, dispozitive sau locații la distanță montate și acceptate."
     },
     "provider-item": {
       "cancelled": "Operațiune anulată.",
       "changed": "Elementul s-a modificat. Redeschide această acțiune.",
       "contains-mount": "Nu se poate șterge definitiv un dosar care conține un punct de montare.",
       "cycle": "Dosarul conține un ciclu în sistemul de fișiere.",
+      "delete-denied": "Furnizorul nu permite ștergerea acestui element.",
       "invalid-name": "Furnizorul a returnat un nume de fișier nevalid.",
       "not-folder": "Destinația nu este un dosar.",
       "replaced": "Elementul a fost mutat sau înlocuit. Redeschide această acțiune.",
@@ -2983,6 +3000,9 @@
       "place-failed": "Nu s-a putut plasa elementul în destinație",
       "prepare-failed": "Nu s-a putut pregăti destinația",
       "previous-retained": "Destinația anterioară s-a modificat și a fost păstrată în {name}",
+      "rclone-copy-only": "Doar fișierele obișnuite și directoarele pot fi copiate pe o montare rclone. Folosiți Copiere și verificați încărcarea înainte de a elimina originalele.",
+      "rclone-partial": "{error} Verificați {path} pentru fișiere incomplete.",
+      "rclone-replace": "Această montare rclone nu poate înlocui în siguranță elementele existente. Alegeți Păstrează ambele sau Omite.",
       "remove-merged-failed": "Nu s-a putut elimina dosarul sursă fuzionat gol",
       "remove-staging-failed": "Nu s-a putut elimina zona de pregătire înainte de fuzionare: {name}",
       "replace-removes-source": "Înlocuirea ar elimina sursa transferului.",
@@ -3018,7 +3038,9 @@
       "message-one": "Acest element va fi șters definitiv. Această acțiune nu poate fi anulată.",
       "title-items": "Ștergi {count} element?",
       "title-items-plural": "Ștergi {count} elemente?",
-      "title-named": "Ștergi „{name}”?"
+      "title-named": "Ștergi „{name}”?",
+      "unavailable-many": "Coșul de gunoi nu este disponibil pentru aceste elemente. Doriți să le ștergeți definitiv? Această acțiune nu poate fi anulată.",
+      "unavailable-one": "Coșul de gunoi nu este disponibil pentru acest element. Doriți să îl ștergeți definitiv? Această acțiune nu poate fi anulată."
     },
     "count": {
       "cancelled": "Anulate: {count}",

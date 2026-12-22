@@ -108,6 +108,7 @@ namespace luciole::archive_work {
   std::string parentName(const std::string& path);
   std::string native(const Location& location);
   std::pair<std::string, std::string> destinationParts(const Location& destination);
-  [[noreturn]] void archiveError(struct archive* value, Work& work);
-  void requireArchive(int status, struct archive* value, Work& work);
+  // reading: libarchive fails without a message mostly on damaged or truncated input.
+  [[noreturn]] void archiveError(struct archive* value, Work& work, bool reading = false);
+  void requireArchive(int status, struct archive* value, Work& work, bool reading = false);
 } // namespace luciole::archive_work

@@ -32,7 +32,8 @@ namespace {
         }
       }
     }
-    TEST_CHECK(tabCount <= 32 && ids.size() <= 64);
+    TEST_CHECK(tabCount == workspace.openTabCount());
+    TEST_CHECK(tabCount <= luciole::TabWorkspace::tabLimit && ids.size() <= 64);
     for (auto tab : workspace.closed()) {
       for (auto page : workspace.pages(tab)) {
         TEST_CHECK(!ids.contains(page));
@@ -120,6 +121,26 @@ namespace {
     );
     invariant(workspace);
   }
+  void windowsShareTabLimit() {
+    luciole::TabWorkspace workspace;
+    const auto first = workspace.addWindow();
+    TEST_CHECK(workspace.addTab(first));
+    const auto tab = workspace.addTab(first);
+    const auto pane = workspace.addPane(first);
+    TEST_CHECK(tab && pane);
+    for (std::size_t i = 2; i < luciole::TabWorkspace::tabLimit; ++i) {
+      const auto window = workspace.addWindow();
+      TEST_CHECK(window && workspace.addTab(window));
+    }
+    TEST_CHECK(!workspace.addTab(first));
+    const auto detached = workspace.addWindow();
+    TEST_CHECK(workspace.move(tab, detached, 0));
+    TEST_CHECK(workspace.owner(pane) == detached && workspace.windows().at(detached).active == pane);
+    TEST_CHECK(!workspace.addTab(detached));
+    TEST_CHECK(workspace.close(tab) && workspace.removeWindow(detached));
+    TEST_CHECK(workspace.addTab(first));
+    invariant(workspace);
+  }
   void transitions() {
     luciole::TabWorkspace workspace;
     std::mt19937 random(42);
@@ -171,6 +192,7 @@ int main() {
     workflows();
     backgroundTabs();
     closeEitherPane();
+    windowsShareTabLimit();
     transitions();
     std::println("tab workspace checks passed");
   } catch (const std::exception& error) {

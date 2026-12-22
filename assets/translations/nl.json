@@ -1916,7 +1916,7 @@
       "label": "Compacte contextmenu's"
     },
     "confirm-deletion": {
-      "hint": "Vragen voor permanent verwijderen; prullenbak leegmaken vraagt altijd",
+      "hint": "Vragen voor permanent verwijderen; Niet beschikbare prullenbak en lege prullenbak altijd vragen",
       "label": "Permanent verwijderen bevestigen"
     },
     "confirm-removal": {
@@ -2153,7 +2153,7 @@
       "label": "Reservekopieën tonen (*~)"
     },
     "show-delete": {
-      "hint": "Shift+Delete werkt in beide richtingen",
+      "hint": "Laat deze actie ook zien waar verplaatsen naar prullenbak beschikbaar is",
       "label": "Permanent verwijderen tonen in contextmenu's"
     },
     "show-drives": {
@@ -2729,7 +2729,7 @@
       "request-extraction": "Kan uitpakken niet aanvragen: {error}",
       "trash-move-start": "Kan het verplaatsen van de items uit de prullenbak niet starten.",
       "trash-source": "Verplaats items rechtstreeks vanuit de prullenbak naar een lokale map.",
-      "unsupported-location": "Bestandsoverdrachten ondersteunen lokale en aangekoppelde SFTP-, SMB- of WebDAV-mappen buiten de prullenbak."
+      "unsupported-location": "Bestandsoverdrachten ondersteunen lokale, apparaat of gekoppelde locaties buiten prullenbak."
     },
     "history-tree": {
       "cancelled": "Vastleggen van overdrachtsgeschiedenis geannuleerd.",
@@ -2838,7 +2838,7 @@
       "symlink-failed": "Kan symbolische koppeling niet maken",
       "symlink-namespace": "Symbolische koppelingen vereisen dezelfde lokale of SFTP-servernaamruimte.",
       "too-many-sources": "Te veel overdrachtsbronnen.",
-      "unsupported-location": "Voor deze overdracht zijn lokale of aangekoppelde SFTP-, SMB- of WebDAV-locaties vereist."
+      "unsupported-location": "Bestandsoverdrachten ondersteunen lokale, apparaat of gekoppelde locaties."
     },
     "provider-item": {
       "cancelled": "Bewerking geannuleerd.",

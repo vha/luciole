@@ -1,6 +1,7 @@
 #include "fs/archive_type.h"
 
 #include "fs/filename.h"
+#include "fs/gio_interop.h"
 #include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
 
@@ -150,6 +151,15 @@ bool luciole::isSupportedArchive(const Location& location, std::string_view mime
     return archiveCompressionAvailable(ArchiveCompression::Zstd);
   }
   return compressedFileName(location).has_value();
+}
+bool luciole::isArchiveFile(const Location& location, const CancelToken& token) {
+  const GioPtr<GFileInfo> info(g_file_query_info(
+      gioFile(location).get(), G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
+      G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, gioCancellable(token), nullptr
+  ));
+  return info
+      && g_file_info_get_file_type(info.get()) == G_FILE_TYPE_REGULAR
+      && isSupportedArchive(location, readContentType(info.get()).value_or(""));
 }
 std::string luciole::archiveFolderName(const Location& location) {
   if (auto stem = compressedFileName(location)) {

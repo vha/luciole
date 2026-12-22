@@ -5,9 +5,8 @@
 # removed after a successful sync. GitHub callouts (> [!NOTE], > [!TIP], > [!WARNING]) become Starlight asides, and
 # docs/user/assets/ is copied to src/assets/luciole/.
 # Source docs use relative .md links so they render on GitHub; the site serves pages at /luciole/<name>/, so sibling
-# links are rewritten here. Links to repository files (../../X) and design notes (../design/X) point at GitHub instead:
-# design notes are maintainer-only and never synced. Any relative .md link that survives the rewrite is reported, since
-# it would 404.
+# links are rewritten here. Links to repository files (../../X) point at GitHub instead. Any relative .md link that
+# survives the rewrite is reported, since it would 404.
 # After syncing, rebuild the site (npm run build) before previewing: astro preview serves the prebuilt dist/.
 # Usage: tools/sync-docs.sh [docs-site-root]
 set -euo pipefail
@@ -28,7 +27,6 @@ for md in "$repo_root"/docs/user/*.md; do
     link_exprs+=(-e "s|]($base.md)|](/luciole/$base/)|g")
     link_exprs+=(-e "s|]($base.md#|](/luciole/$base/#|g")
 done
-link_exprs+=(-e "s|](\.\./design/|]($blob_url/docs/design/|g")
 link_exprs+=(-e "s|](\.\./\.\./|]($blob_url/|g")
 link_exprs+=(-e "s|](assets/|](../../../assets/luciole/|g")
 

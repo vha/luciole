@@ -1,42 +1,17 @@
 #include "fs/posix_fd.h"
 
 #include "fs/file_error.h"
-#include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
 
 #include <cerrno>
 #include <fcntl.h>
-#include <glib.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
-#include <string>
 #include <sys/resource.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
-
-namespace {
-  // NFS and FUSE filesystems without rename flag support report EINVAL; ENOSYS covers kernels without renameat2.
-  bool flagsRejected(int error) { return error == EINVAL || error == ENOSYS; }
-
-  int renameVacant(int fromDir, const char* from, int toDir, const char* to) {
-    struct stat existing{};
-    if (::fstatat(toDir, to, &existing, AT_SYMLINK_NOFOLLOW) == 0) {
-      errno = EEXIST;
-      return -1;
-    }
-    if (errno != ENOENT) {
-      return -1;
-    }
-    return ::renameat(fromDir, from, toDir, to);
-  }
-
-  int failWith(int error) {
-    errno = error;
-    return -1;
-  }
-} // namespace
 
 luciole::Fd::~Fd() {
   if (m_fd >= 0) {
@@ -111,7 +86,7 @@ struct stat luciole::statUnlinked(int parent, int pinned, const struct stat& bef
     // Some FUSE drivers discard an O_PATH handle with its last name; NFS drops removed folders.
     const bool removed = (nfs && errno == ESTALE && S_ISDIR(before.st_mode))
         || (filesystem.f_type == FUSE_SUPER_MAGIC
-            && errno == ENOENT
+            && (errno == ENOENT || errno == ESTALE)
             && (S_ISDIR(before.st_mode) || before.st_nlink == 1));
     if (!removed) {
       throwErrno(errno);
@@ -130,48 +105,62 @@ int luciole::renameNoReplace(int fromDir, const char* from, int toDir, const cha
   if (::syscall(SYS_renameat2, fromDir, from, toDir, to, RENAME_NOREPLACE) == 0) {
     return 0;
   }
-  if (!flagsRejected(errno)) {
+  if (errno != EINVAL && errno != EOPNOTSUPP && errno != ENOSYS) {
     return -1;
   }
-  return renameVacant(fromDir, from, toDir, to);
+  struct stat item{};
+  if (::fstatat(fromDir, from, &item, AT_SYMLINK_NOFOLLOW) != 0) {
+    return -1;
+  }
+  // Claim the name with an exclusive placeholder of the item's kind, then rename over it. A real rename keeps
+  // the inode and every open handle, which some FUSE drivers drop when a hard link replaces the old name.
+  const bool folder = S_ISDIR(item.st_mode);
+  struct stat claim{};
+  // Removing a folder placeholder is always safe: AT_REMOVEDIR refuses a folder another program filled.
+  const auto failClaimedFolder = [&] {
+    const int error = errno;
+    (void)::unlinkat(toDir, to, AT_REMOVEDIR);
+    errno = error;
+    return -1;
+  };
+  if (folder) {
+    if (::mkdirat(toDir, to, 0700) != 0) {
+      return -1;
+    }
+    if (::fstatat(toDir, to, &claim, AT_SYMLINK_NOFOLLOW) != 0) {
+      return failClaimedFolder();
+    }
+  } else {
+    Fd placeholder(::openat(toDir, to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+    if (!placeholder.valid() || ::fstat(placeholder.get(), &claim) != 0) {
+      return -1;
+    }
+    (void)placeholder.close();
+  }
+  // A placeholder that was replaced, written or filled belongs to another program now; leave it and fail.
+  // shortcut: a writer acting between this check and the rename still loses its item; these mounts offer no
+  // atomic primitive, and only a program touching a name created microseconds earlier can hit it.
+  struct stat current{};
+  if (::fstatat(toDir, to, &current, AT_SYMLINK_NOFOLLOW) != 0) {
+    return folder ? failClaimedFolder() : -1;
+  }
+  if (!sameFileRevision(claim, current)) {
+    errno = EEXIST;
+    return -1;
+  }
+  if (::renameat(fromDir, from, toDir, to) == 0) {
+    return 0;
+  }
+  const int error = errno;
+  if (::fstatat(toDir, to, &current, AT_SYMLINK_NOFOLLOW) == 0 && sameFileRevision(claim, current)) {
+    (void)::unlinkat(toDir, to, folder ? AT_REMOVEDIR : 0);
+  }
+  errno = error;
+  return -1;
 }
 
 int luciole::renameExchange(int fromDir, const char* from, int toDir, const char* to) {
-  if (::syscall(SYS_renameat2, fromDir, from, toDir, to, RENAME_EXCHANGE) == 0) {
-    return 0;
-  }
-  if (!flagsRejected(errno)) {
-    return -1;
-  }
-  struct stat present{};
-  if (::fstatat(fromDir, from, &present, AT_SYMLINK_NOFOLLOW) != 0
-      || ::fstatat(toDir, to, &present, AT_SYMLINK_NOFOLLOW) != 0) {
-    return -1;
-  }
-  // The swap renames `from` before it can learn that `to` cannot move; restoring it still changes its ctime, which
-  // callers treat as a changed item. Refuse up front where renameat2 would refuse without touching either name.
-  if (::faccessat(fromDir, ".", W_OK | X_OK, AT_EACCESS) != 0
-      || ::faccessat(toDir, ".", W_OK | X_OK, AT_EACCESS) != 0) {
-    return -1;
-  }
-  const GString uuid(g_uuid_string_random());
-  const auto aside = ".luciole-exchange-" + std::string(uuid.get());
-  if (::renameat(fromDir, from, fromDir, aside.c_str()) != 0) {
-    return -1;
-  }
-  if (renameVacant(toDir, to, fromDir, from) != 0) {
-    const int error = errno;
-    (void)::renameat(fromDir, aside.c_str(), fromDir, from);
-    return failWith(error);
-  }
-  if (renameVacant(fromDir, aside.c_str(), toDir, to) != 0) {
-    const int error = errno;
-    if (renameVacant(fromDir, from, toDir, to) == 0) {
-      (void)::renameat(fromDir, aside.c_str(), fromDir, from);
-    }
-    return failWith(error);
-  }
-  return 0;
+  return static_cast<int>(::syscall(SYS_renameat2, fromDir, from, toDir, to, RENAME_EXCHANGE));
 }
 
 bool luciole::sameRenamedRevision(const struct stat& before, const struct stat& after, bool exchanged) {

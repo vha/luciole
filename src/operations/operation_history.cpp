@@ -126,7 +126,7 @@ namespace {
   }
   void verify(
       const Location& location, const Proof& proof, const CancelToken& token,
-      const std::shared_ptr<HistoryRevisions>& revisions
+      const std::shared_ptr<HistoryRevisions>& revisions, const OperationHistory::MatchesPublication& matches = {}
   ) {
     if (location.isNative()) {
       auto parent = checkedFd(::open(location.parent()->nativePath()->c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
@@ -140,6 +140,9 @@ namespace {
       }
       auto tree = nativeTree(proof, *revisions);
       tree.name = *location.basename();
+      if (matches && !matches(tree)) {
+        throwFileError(FileErrorKind::Changed, i18n::tr("jobs.history.published-changed"));
+      }
       transfer::verifyTree(parent.get(), tree, work);
     } else {
       auto tree = providerTree(proof);
@@ -288,6 +291,7 @@ namespace {
 struct luciole::OperationHistory::Publication {
   Location source, destination;
   Proof proof;
+  std::size_t nativeEntries = 0;
 };
 
 struct luciole::OperationHistory::State {
@@ -480,10 +484,14 @@ std::shared_ptr<luciole::OperationHistory::Publication> luciole::OperationHistor
       m_state->bind(*source.parent());
     }
     m_state->bind(*destination.parent());
-    auto proof = nativeProof(parent, name, m_state->budget.entries, 0, m_state->token, recursive);
+    // A conflict can discard this staging proof. Charge only the published tree.
+    auto remaining = m_state->budget.entries;
+    auto proof = nativeProof(parent, name, remaining, 0, m_state->token, recursive);
     // Keep revision facts without holding an open descriptor to the file payload.
     remember(proof, *m_state->revisions);
-    return std::make_shared<Publication>(Publication{source, destination, std::move(proof)});
+    return std::make_shared<Publication>(
+        Publication{source, destination, std::move(proof), m_state->budget.entries - remaining}
+    );
   } catch (const FileErrorException&) {
     m_state->disable();
     return {};
@@ -516,11 +524,18 @@ std::shared_ptr<luciole::OperationHistory::Publication> luciole::OperationHistor
   }
 }
 
-void luciole::OperationHistory::published(const std::shared_ptr<Publication>& publication, bool exchanged) {
+void luciole::OperationHistory::published(
+    const std::shared_ptr<Publication>& publication, bool exchanged, const MatchesPublication& matches
+) {
   if (!publication || !m_state->collecting) {
     return;
   }
   try {
+    if (publication->nativeEntries > m_state->budget.entries) {
+      m_state->disable();
+      return;
+    }
+    m_state->budget.entries -= publication->nativeEntries;
     auto proof = publication->proof;
     proof.name = *publication->destination.basename();
     if (auto* native = std::get_if<struct stat>(&proof.facts)) {
@@ -536,7 +551,7 @@ void luciole::OperationHistory::published(const std::shared_ptr<Publication>& pu
       }
       *native = current;
     }
-    verify(publication->destination, proof, m_state->token, m_state->revisions);
+    verify(publication->destination, proof, m_state->token, m_state->revisions, matches);
     if (m_state->action == TransferAction::Move) {
       const auto original = m_state->physical(publication->source);
       if (m_state->proofAt(publication->destination) || std::ranges::any_of(m_state->owned, [&](const auto& item) {

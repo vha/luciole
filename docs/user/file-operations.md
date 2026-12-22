@@ -8,6 +8,10 @@ Select items, press `Ctrl+C` to copy or `Ctrl+X` to cut, open the destination fo
 
 After Paste finishes, the successfully copied or moved items in the current folder become selected. This includes numbered copies made in the same folder. Navigating away while the job runs keeps the selection in your new location.
 
+Use **Copy** to send local files and folders to an rclone mount (`fuse.rclone`). You can merge folders, skip existing items or keep both copies. Move, Replace, symbolic links and Undo are unavailable for these uploads. Files appear under their final names while copying. If a copy fails or is cancelled, check the destination shown in File Operations for incomplete files.
+
+With VFS caching, rclone can continue uploading after Luciole finishes copying. Verify the files on the remote before removing your originals.
+
 Files on a phone or camera connected over MTP or PTP can be copied or cut into a local folder, by clipboard or drag and drop; dragging copies by default. Folders arrive file by file, so if the phone disconnects, the finished files stay and **Retry** copies only the rest. Unlock the phone and choose **File transfer** in its USB settings first.
 
 Local files and folders can also be copied or moved onto an MTP phone, and items moved or copied within the same phone. Open one of the phone's storages, such as **Internal shared storage**, first: the phone's top level only lists them. Uploads use the final filename because some MTP devices cannot rename files. Files may appear before the upload finishes. Transfers within an MTP phone and **Replace** need local temporary space; Replace prepares the incoming item and a recovery copy of the old item before removing it from the device. A failed or cancelled publication may leave incomplete device contents. File Operations reports the affected destination and any retained recovery copy; recover it before temporary storage is cleared. Move removes the original source only after the copy is complete and verified. MTP phones keep no modified dates for copied files; they show when the copy was made. Uploads to PTP cameras and transfers between different MTP phones are not supported. Clipboard images can only be pasted into local folders.
@@ -18,9 +22,13 @@ Files and folders on supported devices and direct remote locations can also be d
 
 When copying or moving to removable storage or mounted network shares, progress follows the destination's writeback rather than racing ahead into the page cache. On removable storage, File Operations also shows **Writing to device…** while the filesystem finishes writing. Wait for completion before ejecting the drive. If writing fails after a file appears in the destination, the report marks the transfer partial and lists any retained replacement.
 
-A move between separate mount points can require copying and then removing the original, even when both folders are on the same drive. This includes separate bind mounts of folders on NTFS-3G. Luciole finishes writing the destination before removing the copied sources.
+A move between separate mount points can require copying and then removing the original, even when both folders are on the same drive. Luciole finishes writing and rechecks the destination before removing the copied sources. If the copy changed or disappeared, check both locations in the partial transfer report. Recursive removal stops at mounted folders, including bind mounts.
 
-Folder transfers to NTFS-3G and their Undo/Redo check folder contents without treating a change in the filesystem's directory index size as a file edit. Actual changes to copied files or folder contents still invalidate history.
+Some mounts, such as NTFS-3G, NFS and many FUSE drives, do not support the atomic rename Luciole uses to place items without overwriting anything. On those mounts Luciole first reserves the new name with an empty placeholder, which fails if the name is taken, then renames the item over it. Copy, move, rename, create, Trash and their Undo work as usual. Replacing an existing item is not possible there: use **Keep Both** or **Skip**, or merge folders.
+
+On NTFS, FAT and exFAT drives, Luciole renames items whose names those filesystems do not allow. It replaces `\ : * ? " < > |` and control characters with `_`, replaces a final dot with `_` and drops trailing spaces, so `02:11` arrives as `02_11`.
+
+Undo and Redo check the contents of copied NTFS-3G folders. Changes to the filesystem's directory index size alone do not invalidate history. Edits to files or folder contents still do.
 
 To copy paths as text, use **Copy Location**: **Path** (`Ctrl+Alt+C`) or **URI** (`Ctrl+Alt+U`). Several items are separated by newlines. To change these shortcuts, see [keybinds](keybinds.md).
 
@@ -67,12 +75,14 @@ Some applications instead ask Luciole to extract into a local folder. They handl
 
 When names collide, the dialog offers **Replace**, **Skip** and a numbered new name. Folder copies can merge into existing folders. Apply-to-all choices last for the current job, and retrying failed items is explicit. Cancel stops the remaining work; finished items stay done.
 
+Some mounted filesystems lack the atomic rename operations needed to publish or replace an item safely. Luciole refuses those operations rather than risk overwriting a file another application just created.
+
 > [!WARNING]
 > **Replace** permanently discards the previous item, including a folder's contents. Undo cannot bring it back.
 
 ## Create items
 
-The folder background menu offers **New Folder** (`Ctrl+Shift+N`) and **New Document**, which has an empty file (`Ctrl+Alt+N`) and the files in your XDG Templates folder.
+The folder background menu offers **New Folder** (`Ctrl+Shift+N`) and **New Document**, which has an empty file (`Ctrl+Alt+N`) and the files in your XDG Templates folder. When **Icons in Context Menus** is enabled, each template row shows a glyph for its file type, detected from the template name rather than its contents.
 
 Templates can be ordinary files or symbolic links to files, including links installed by Home Manager. A linked template keeps its name in the menu and creates an ordinary file containing the target's contents. Broken links, links to folders and links to special files are omitted.
 

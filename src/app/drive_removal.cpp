@@ -21,6 +21,7 @@ namespace {
     void attempt() {
       ++attempts;
       remove([self = shared_from_this()](luciole::DriveRemoveResult result) {
+        // Only a transient busy result naming this process alone retries; foreign blockers and other errors are final.
         const bool ownFiles = result.busy
             && !result.blockers.empty()
             && std::ranges::all_of(result.blockers, [](const auto& blocker) { return blocker.pid == getpid(); });

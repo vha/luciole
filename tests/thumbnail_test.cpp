@@ -13,6 +13,7 @@
 #include "thumbnails/thumbnail_service.h"
 #include "thumbnails/thumbnail_store.h"
 #include "thumbnails/thumbnail_worker.h"
+#include "timestamp_fixture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -359,9 +360,17 @@ namespace {
     put32(ico, 14, static_cast<std::uint32_t>(pngData.size()));
     put32(ico, 18, 22);
     ico.insert(ico.end(), pngData.begin(), pngData.end());
-    decoded = luciole::decodeRasterImage(ico, 128, 1000000, cancel.get());
-    TEST_CHECK(decoded && decoded->rgba == picture().rgba);
-    // Verify both PNG-backed and 32-bit DIB icon transparency.
+    // Some ICO loaders only support DIB images. Check PNG support independently of Luciole.
+    {
+      const GioPtr<GInputStream> stream(g_memory_input_stream_new_from_data(ico.data(), ico.size(), nullptr));
+      const GioPtr<GdkPixbuf> pngIcon(gdk_pixbuf_new_from_stream(stream.get(), nullptr, nullptr));
+      decoded = luciole::decodeRasterImage(ico, 128, 1000000, cancel.get());
+      TEST_CHECK(decoded.has_value() == static_cast<bool>(pngIcon));
+      if (decoded) {
+        TEST_CHECK(decoded->rgba == picture().rgba);
+      }
+    }
+    // Always verify 32-bit DIB icon transparency.
     ico.resize(22);
     ico[6] = 2;
     ico[7] = 1;
@@ -583,11 +592,18 @@ namespace {
     );
     const auto one = store.root() / "normal" / luciole::ThumbnailStore::filename(first);
     const auto budget = fs::file_size(one) + 32;
+    // Pruning includes other applications' thumbnails across all size classes.
+    for (const auto& entry : fs::recursive_directory_iterator(store.root())) {
+      if (entry.is_regular_file() && entry.path().extension() == ".png") {
+        test::backdate(entry.path());
+      }
+    }
     store.write(make(second, "source-two"), 128, budget, cancel.get());
     const auto two = store.root() / "normal" / luciole::ThumbnailStore::filename(second);
     TEST_CHECK(!fs::exists(one) && fs::exists(two) && fs::file_size(two) <= budget);
     // Same budget again: the size estimate must still trigger a rescan and prune when the write would exceed it.
     const auto third = luciole::Location::fromPath("/tmp/cache-three.png").uri();
+    test::backdate(two);
     store.write(make(third, "source-three"), 128, budget, cancel.get());
     const auto three = store.root() / "normal" / luciole::ThumbnailStore::filename(third);
     TEST_CHECK(!fs::exists(two) && fs::exists(three));
@@ -933,7 +949,6 @@ namespace {
   }
   void testVideoFilmstrips(const Fixture& fixture) {
     const luciole::GString helper(g_find_program_in_path("ffmpegthumbnailer"));
-    TEST_CHECK(helper);
     const auto video = fixture.root / "filmstrip café\n.mp4";
     command(
         {"ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=128x64:r=10:d=1", "-c:v", "mpeg4",
@@ -948,17 +963,24 @@ namespace {
     const auto plain = render(luciole::ThumbnailPurpose::Preview);
     const auto framed = render(luciole::ThumbnailPurpose::Thumbnail);
     TEST_CHECK(plain && framed && plain->width == 128 && plain->height == 64);
-    const auto pngInput = fixture.root / "selected-frame.png";
-    const auto referencePath = fixture.root / "reference-filmstrip.png";
-    write(pngInput, png(*plain));
-    command(
-        {helper.get(), "-i", pngInput.native(), "-o", referencePath.native(), "-s", "128", "-t", "0", "-f", "-c", "png"}
-    );
-    const auto bytes = luciole::readThumbnailFile(referencePath, 8U * 1024U * 1024U);
-    TEST_CHECK(bytes);
-    const auto reference = luciole::readThumbnailPng(*bytes, 128);
-    TEST_CHECK(reference && framed->width == reference->image.width && framed->height == reference->image.height);
-    TEST_CHECK(framed->rgba == reference->image.rgba && framed->rgba != plain->rgba);
+    TEST_CHECK(framed->width == plain->width && framed->height == plain->height);
+    if (helper) {
+      const auto pngInput = fixture.root / "selected-frame.png";
+      const auto referencePath = fixture.root / "reference-filmstrip.png";
+      write(pngInput, png(*plain));
+      command(
+          {helper.get(), "-i", pngInput.native(), "-o", referencePath.native(), "-s", "128", "-t", "0", "-f", "-c",
+           "png"}
+      );
+      const auto bytes = luciole::readThumbnailFile(referencePath, 8U * 1024U * 1024U);
+      TEST_CHECK(bytes);
+      const auto reference = luciole::readThumbnailPng(*bytes, 128);
+      TEST_CHECK(reference && framed->width == reference->image.width && framed->height == reference->image.height);
+      TEST_CHECK(framed->rgba == reference->image.rgba && framed->rgba != plain->rgba);
+    } else {
+      std::println("ffmpegthumbnailer unavailable: verifying plain video thumbnail fallback");
+      TEST_CHECK(framed->rgba == plain->rgba);
+    }
     const auto center = (static_cast<std::size_t>(framed->height / 2) * framed->width + framed->width / 2) * 4;
     TEST_CHECK(framed->rgba[center] > 200 && framed->rgba[center + 1] < 20);
 
@@ -1282,15 +1304,38 @@ namespace {
     ++snapshot.generation;
     service.synchronizeSources(snapshot);
     TEST_CHECK(service.touch(asset, true) && service.request(entry, 128) == asset && asset->pixels);
-    const auto oldMtime = fs::last_write_time(path);
+    // A refreshed catalogue temporarily publishes the name and kind but no source facts.
+    const luciole::DirectoryEntry pending{
+        .id = entry.id,
+        .place = entry.place,
+        .name = entry.name,
+        .type = entry.type,
+        .metadataPending = true,
+        .size = std::nullopt,
+        .modifiedSeconds = std::nullopt
+    };
+    snapshot.entries = {pending};
+    ++snapshot.generation;
+    service.synchronizeSources(snapshot);
+    TEST_CHECK(service.touch(asset, true) && service.request(entry, 128) == asset && asset->pixels);
+    snapshot.entries = {entry};
+    ++snapshot.generation;
+    service.synchronizeSources(snapshot);
+    TEST_CHECK(service.touch(asset, true) && service.request(entry, 128) == asset && asset->pixels);
+    const auto before = test::fileStamp(path);
     write(path, alternate);
-    fs::last_write_time(path, oldMtime);
+    test::restoreTimesAfterEdit(path, before);
     auto updated = source(path, pump);
     TEST_CHECK(
         updated.size == entry.size
         && updated.modifiedSeconds == entry.modifiedSeconds
         && updated.contentRevision != entry.contentRevision
     );
+    // A pending publication is not a revision check, even if the file actually changed.
+    snapshot.entries = {pending};
+    ++snapshot.generation;
+    service.synchronizeSources(snapshot);
+    TEST_CHECK(service.touch(asset, true) && asset->pixels);
     snapshot.entries = {updated};
     ++snapshot.generation;
     service.synchronizeSources(snapshot);
@@ -1298,6 +1343,14 @@ namespace {
     auto replacement = service.request(updated, 128);
     pump.until([&] { return replacement->ready; });
     TEST_CHECK(replacement != asset && replacement->pixels && replacement->pixels->rgba[0] == color);
+
+    // The catalogue already knows a replacement's kind before its detailed facts arrive.
+    auto folder = pending;
+    folder.type = luciole::FileType::Directory;
+    snapshot.entries = {folder};
+    ++snapshot.generation;
+    service.synchronizeSources(snapshot);
+    TEST_CHECK(!service.touch(replacement, true) && !replacement->pixels);
   }
   void testService(const Fixture& fixture) {
     Pump pump;
@@ -1324,11 +1377,11 @@ namespace {
     asset = thumbnails.request(entry, 48);
     TEST_CHECK(asset && asset->ready && asset->pixels);
     TEST_CHECK(thumbnails.prepared(entry) == asset && thumbnails.queuedJobs() == 0);
-    const auto stampBefore = fs::last_write_time(path);
+    const auto stampBefore = test::fileStamp(path);
     auto replacement = picture();
     std::ranges::fill(replacement.rgba, 255);
     write(path, png(replacement));
-    fs::last_write_time(path, stampBefore);
+    test::restoreTimesAfterEdit(path, stampBefore);
     entry = source(path, pump);
     asset = thumbnails.request(entry, 48);
     pump.until([&] { return asset->ready; });
@@ -1376,8 +1429,7 @@ namespace {
     visible.reset();
     overscan.clear();
     thumbnails.endFrame();
-    pump.drain();
-    TEST_CHECK(thumbnails.queuedJobs() == 0 && thumbnails.activeJobs() == 0);
+    pump.until([&] { return thumbnails.queuedJobs() == 0 && thumbnails.activeJobs() == 0; });
     const auto uncached = fixture.root / "uncached.png";
     write(uncached, png(picture()));
     entry = source(uncached, pump);

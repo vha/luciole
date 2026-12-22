@@ -391,6 +391,57 @@ namespace {
     TEST_CHECK(restarted.reload() && restarted.settings().browser.dropAction == Action::Move);
   }
 
+  void testArchiveDefaults() {
+    using Format = luciole::ArchiveFormat;
+    using Level = luciole::ArchiveCompressionLevel;
+    using State = luciole::AtomicWriteState;
+    using Preference = luciole::BrowserPreference;
+    Fixture fixture;
+    luciole::ConfigService settings(fixture.paths());
+    TEST_CHECK(settings.reload() && settings.settings().browser.archiveFormat == Format::Zip);
+    TEST_CHECK(settings.settings().browser.archiveCompressionLevel == Level::Balanced);
+    fixture.write("config.toml", "[browser]\narchive_format = 'tar_xz'\narchive_compression_level = 'maximum'\n");
+    TEST_CHECK(settings.reload());
+    TEST_CHECK(settings.settings().browser.archiveFormat == Format::TarXz);
+    TEST_CHECK(settings.settings().browser.archiveCompressionLevel == Level::Maximum);
+    // The dialog's last accepted choice is saved as an override.
+    const std::array chosen{
+        luciole::OverrideEdit{Preference::ArchiveFormat, Format::SevenZip},
+        luciole::OverrideEdit{Preference::ArchiveCompressionLevel, Level::Fast}
+    };
+    TEST_CHECK(settings.saveOverrides(chosen) == State::Durable);
+    luciole::ConfigService restarted(fixture.paths());
+    TEST_CHECK(restarted.reload());
+    TEST_CHECK(restarted.settings().browser.archiveFormat == Format::SevenZip);
+    TEST_CHECK(restarted.settings().browser.archiveCompressionLevel == Level::Fast);
+    const auto saved = read(fixture.paths().overrides);
+    TEST_CHECK(saved.contains("archive_format = \"seven_zip\""));
+    TEST_CHECK(saved.contains("archive_compression_level = \"fast\""));
+    // A value outside the enumerations is refused and leaves the file as it was.
+    const std::array invalid{
+        luciole::OverrideEdit{Preference::ArchiveFormat, static_cast<Format>(255)},
+        luciole::OverrideEdit{Preference::ArchiveCompressionLevel, static_cast<Level>(255)}
+    };
+    TEST_CHECK(restarted.saveOverrides(invalid) == State::NotCommitted && read(fixture.paths().overrides) == saved);
+    // Reset removes the overrides, so config.toml applies again.
+    const std::array reset{
+        luciole::OverrideEdit{Preference::ArchiveFormat, std::nullopt},
+        luciole::OverrideEdit{Preference::ArchiveCompressionLevel, std::nullopt}
+    };
+    TEST_CHECK(restarted.saveOverrides(reset) == State::Durable);
+    TEST_CHECK(restarted.settings().browser.archiveFormat == Format::TarXz);
+    TEST_CHECK(restarted.settings().browser.archiveCompressionLevel == Level::Maximum);
+    const auto restored = read(fixture.paths().overrides);
+    TEST_CHECK(!restored.contains("archive_format") && !restored.contains("archive_compression_level"));
+    for (const auto* line :
+         {"archive_format = 'rar'", "archive_format = 1", "archive_compression_level = 'ultra'",
+          "archive_compression_level = true"}) {
+      fixture.write("config.toml", std::string("[browser]\n") + line + "\n");
+      TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
+      TEST_CHECK(!restarted.reload() && restarted.settings().browser.archiveFormat == Format::TarXz);
+    }
+  }
+
   void testPresentationSettings() {
     using P = luciole::BrowserPreference;
     using State = luciole::AtomicWriteState;
@@ -1090,6 +1141,7 @@ namespace {
     TEST_CHECK(
         defaults.showSidebarButton
         && defaults.showParentButton
+        && defaults.showSearchField
         && defaults.showNewFolderButton
         && defaults.showSortButton
         && defaults.showViewSwitch
@@ -1097,14 +1149,16 @@ namespace {
     );
     fixture.write(
         "config.toml",
-        "[browser]\nshow_sidebar_button = false\nshow_parent_button = false\nshow_new_folder_button = false\n"
-        "show_sort_button = false\nshow_view_switch = false\noperations_button = \"busy\"\n"
+        "[browser]\nshow_sidebar_button = false\nshow_parent_button = false\nshow_search_field = false\n"
+        "show_new_folder_button = false\nshow_sort_button = false\nshow_view_switch = false\n"
+        "operations_button = \"busy\"\n"
     );
     TEST_CHECK(config.reload());
     const auto& hidden = config.settings().browser;
     TEST_CHECK(
         !hidden.showSidebarButton
         && !hidden.showParentButton
+        && !hidden.showSearchField
         && !hidden.showNewFolderButton
         && !hidden.showSortButton
         && !hidden.showViewSwitch
@@ -1113,6 +1167,7 @@ namespace {
     TEST_CHECK(
         config.saveOverrides(
             std::array{
+                luciole::OverrideEdit{Preference::ShowSearchField, true},
                 luciole::OverrideEdit{Preference::ShowSortButton, true},
                 luciole::OverrideEdit{Preference::OperationsButton, OperationsButton::Never}
             }
@@ -1122,12 +1177,16 @@ namespace {
     const auto loaded = luciole::loadSettings(fixture.paths());
     TEST_CHECK(
         loaded
+        && loaded->browser.showSearchField
         && loaded->browser.showSortButton
         && !loaded->browser.showViewSwitch
         && loaded->browser.operationsButton == OperationsButton::Never
+        && read(fixture.paths().overrides).contains("show_search_field = true")
         && read(fixture.paths().overrides).contains("operations_button = \"never\"")
     );
-    for (const auto* line : {"show_view_switch = 0", "operations_button = \"sometimes\"", "operations_button = 1"}) {
+    for (const auto* line :
+         {"show_search_field = 0", "show_view_switch = 0", "operations_button = \"sometimes\"",
+          "operations_button = 1"}) {
       fixture.write("config.toml", std::string("[browser]\n") + line + "\n");
       TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
     }
@@ -2083,6 +2142,7 @@ int main() {
     testDetailsColumnOrder();
     testDetailsColumnWidths();
     testInteractionModes();
+    testArchiveDefaults();
     testThumbnailSettings();
     testKeybinds();
     testFolderAndClipboardKeybinds();

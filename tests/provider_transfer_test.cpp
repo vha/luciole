@@ -257,6 +257,84 @@ namespace {
     fs::remove_all(root);
     drainHistory();
   }
+  void incrementalDownloads(const fs::path& root) {
+    auto source = root / "source/DCIM";
+    fs::create_directories(source);
+    write(source / "a", "first");
+    write(source / "b", "second");
+    // Keep a device URI for the source folder while GIO serves its listing from the local fixture.
+    const auto device = Location::fromUri("mtp://TestPhone/Storage/DCIM");
+    TEST_CHECK(g_vfs_register_uri_scheme(
+        g_vfs_get_default(), "mtp",
+        +[](GVfs*, const char*, gpointer path) { return g_file_new_for_path(static_cast<fs::path*>(path)->c_str()); },
+        &source, nullptr, nullptr, nullptr, nullptr
+    ));
+    std::atomic<std::uint64_t> bytes{0};
+    std::atomic<std::size_t> completed{0};
+    for (const auto* change : {"none", "extra", "edited", "replaced", "skipped", "folder", "move"}) {
+      const auto destination = root / change, target = destination / "DCIM";
+      fs::create_directory(destination);
+      const std::string_view mode(change);
+      const auto action = mode == "move" ? Move : Copy;
+      ProviderTransfer job({{device}, Location::fromPath(destination.native()), action});
+      transfer::Work work({}, bytes, {});
+      OperationHistory history(action, work.token);
+      work.operationHistory = &history;
+      unsigned flushes = 0;
+      work.writeback.ops.removable = [&](int, dev_t) {
+        TEST_CHECK(!fs::exists(target));
+        return false;
+      };
+      work.writeback.ops.sync = [&](int fd) {
+        TEST_CHECK(fd >= 0);
+        ++flushes;
+        TEST_CHECK(read(target / "a") == "first" && read(target / "b") == "second");
+        TEST_CHECK(read(source / "a") == "first" && read(source / "b") == "second");
+        throwErrno(EIO);
+      };
+      work.fileObserver = [&] {
+        if (mode == "skipped") {
+          write(target / "b", "existing");
+        }
+      };
+      work.nameObserver = [&](const std::string& name) {
+        if (name != "b") {
+          return;
+        }
+        if (mode == "extra") {
+          write(target / "unexpected", "unrelated");
+        } else if (mode == "edited") {
+          write(target / "a", "edited");
+        } else if (mode == "replaced") {
+          fs::rename(target / "a", destination / "old");
+          write(target / "a", "other");
+        } else if (mode == "folder") {
+          fs::permissions(target, fs::status(target).permissions() ^ fs::perms::group_write);
+        }
+      };
+      const auto results = job.run(work.token, bytes, completed, [](const auto&) { return Skip; }, &work);
+      TEST_CHECK(read(source / "a") == "first" && read(source / "b") == "second");
+      if (action == Move) {
+        TEST_CHECK(flushes == 1 && results.front().outcome == Partial && !job.retryable());
+        TEST_CHECK(results.front().children.front().outcome == Partial && results.front().error);
+        continue;
+      }
+      TEST_CHECK(flushes == 0 && results.front().outcome == Copied);
+      std::shared_ptr<const CopyReceipt> copy;
+      std::shared_ptr<const MoveReceipt> move;
+      history.capture(results, copy, move);
+      if (mode == "none") {
+        TEST_CHECK(copy);
+        std::atomic<std::size_t> undone{0};
+        const auto undo = copy->reverse({}, undone);
+        TEST_CHECK(undo.receipt && !fs::exists(target));
+      } else {
+        TEST_CHECK(!copy);
+        TEST_CHECK(read(target / "b") == (mode == "skipped" ? "existing" : "second"));
+      }
+    }
+    TEST_CHECK(g_vfs_unregister_uri_scheme(g_vfs_get_default(), "mtp"));
+  }
   void providerWriteback(const fs::path& root) {
     fs::create_directories(root / "source");
     fs::create_directory(root / "destination");
@@ -1198,6 +1276,23 @@ namespace {
       wait(replace, [](const auto&) { return Replace; });
       TEST_CHECK(read(local / "note café.txt") == "phone note");
 
+      // The outer folder waits for every nested download before retiring any device source.
+      fs::create_directory(local / "failed-move");
+      TransferService failedMove(
+          {.removable = [](int, dev_t) { return false; },
+           .sync =
+               [&](int) {
+                 TEST_CHECK(read(local / "failed-move/DCIM/Camera/IMG_0002.jpg") == "second photo");
+                 TEST_CHECK(read(local / "failed-move/DCIM/IMG_0001.jpg") == "first photo");
+                 throwErrno(EIO);
+               }}
+      );
+      TEST_CHECK(failedMove.start({{root.child("DCIM")}, Location::fromPath((local / "failed-move").native()), Move}));
+      wait(failedMove);
+      TEST_CHECK(failedMove.results().front().outcome == Partial && !failedMove.retryable());
+      TEST_CHECK(present(root.child("DCIM").child("Camera").child("IMG_0002.jpg")));
+      TEST_CHECK(present(root.child("DCIM").child("IMG_0001.jpg")));
+
       fs::create_directory(local / "moved");
       TransferService move;
       TEST_CHECK(
@@ -1412,6 +1507,7 @@ int main(int argc, char** argv) {
     gioEstimates(root / "gio-estimate");
     downloadHistory(root / "history", Location::fromPath((root / "remote-history").native()), root / "remote-history");
     downloadFailureProofs(root / "history-failures");
+    incrementalDownloads(root / "incremental");
     providerWriteback(root / "writeback");
     moveSourceRemovalFailure(root / "move-removal-failure");
     for (const auto* uri : {"trash:///file", "https://example.invalid/a", "sftp://user:secret@example.invalid/a"}) {

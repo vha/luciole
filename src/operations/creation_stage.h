@@ -30,6 +30,7 @@ namespace luciole {
   private:
     void requireCurrent() const;
     void requireItem() const;
+    // Owned, not borrowed: a stage moved between versions must not keep a dangling parent descriptor.
     Fd m_parent;
     bool m_discardOnClose;
     std::string m_name, m_originalPath;

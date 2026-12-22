@@ -82,6 +82,7 @@ std::string luciole::wsd::metadata(
     return curl_easy_setopt(easy.get(), option, value) == CURLE_OK;
   };
   const long httpVersion = CURL_HTTP_VERSION_1_1;
+  // Connect only to the numeric discovery sender: no proxies, no redirects.
   if (!set(CURLOPT_URL, target.uri.c_str())
       || !set(CURLOPT_PROTOCOLS_STR, "http,https")
       || !set(CURLOPT_PROXY, "")
@@ -112,6 +113,7 @@ std::string luciole::wsd::metadata(
         || curl_multi_perform(multi.get(), &running) != CURLM_OK) {
       return {};
     }
+    // Wait at most 50 ms so cancellation and the deadline are rechecked.
     if (running && curl_multi_poll(multi.get(), nullptr, 0, 50, nullptr) != CURLM_OK) {
       return {};
     }

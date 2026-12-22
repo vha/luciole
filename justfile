@@ -20,7 +20,7 @@ configure m=mode install_prefix=prefix:
         release) args=(--buildtype=release -Db_lto=true) ;;
         asan) args=(--buildtype=debug -Db_sanitize=address,undefined) ;;
     esac
-    args+=(--prefix "$2" -Dpkg_config_path={{ quote(pkg-config-path) }})
+    args+=(--prefix "$2" -Dpkg_config_path={{ quote(pkg-config-path) }} -Dwerror=true)
     if [[ -f "build-$1/meson-private/coredata.dat" ]]; then
         args+=(--reconfigure)
     fi
@@ -52,6 +52,20 @@ _option m name:
 [arg("m", pattern="debug|release|asan")]
 build m=mode: (_ensure-configured m)
     meson compile -C "build-$1" luciole
+
+# Optimized build of everything, tests included, with warnings as errors: GCC's flow-based warnings
+# (-Wmaybe-uninitialized, -Wstringop-*, -Warray-bounds) only fire when optimizing, and tests are not built in
+# release, so this is the only build that sees optimized test code. No LTO, for speed. Uses its own
+# build-warnings directory and leaves compile_commands.json alone.
+warnings:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=(--buildtype=release -Dtests=enabled -Dwerror=true -Dpkg_config_path={{ quote(pkg-config-path) }})
+    if [[ -f build-warnings/meson-private/coredata.dat ]]; then
+        args+=(--reconfigure)
+    fi
+    meson setup build-warnings "${args[@]}"
+    ninja -C build-warnings
 
 [arg("m", pattern="debug|release|asan")]
 run m=mode: (build m)

@@ -43,6 +43,7 @@ namespace {
         plan.sources.push_back(resolved(task.source));
         archive_work::Input input(task.source, work);
         task.stamp = input.fingerprint();
+        // Every numbered ZIP part is a source that no planned output folder may contain.
         for (const auto& path : input.sourcePaths()) {
           plan.sources.push_back(resolved(Location::fromPath(path.native())));
         }

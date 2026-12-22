@@ -55,6 +55,7 @@ public:
   std::span<const std::pair<luciole::Location, Button*>> breadcrumbs() const;
   // True while the breadcrumbs are shown and contain the scene point.
   bool breadcrumbsContain(float x, float y) const;
+  bool completionsContain(float x, float y) const;
 
   void beginLocationEdit();
   void endLocationEdit(bool focusFiles);
@@ -91,6 +92,10 @@ public:
   void syncLocation(const std::optional<luciole::Location>& location, bool viewMoved);
   // BrowserPage::syncBrowser(): field values and borders.
   void sync();
+  // Shows or hides the search field from Settings and active search/focus state.
+  void syncSearchVisibility();
+  // Drops focus from an idle search field when Settings turns it off.
+  void hideUnusedSearch();
   // Frame slot in BrowserPage::prepareFrame(): starts editing after a double click; true when it did.
   bool onFrame();
   // Layout hooks: sizes the search field and rebuilds breadcrumbs before the page is arranged.

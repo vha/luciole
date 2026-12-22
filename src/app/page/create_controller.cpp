@@ -11,6 +11,7 @@
 #include "core/ui_phase.h"
 #include "fs/filename.h"
 #include "i18n/i18n.h"
+#include "model/content_type_glyph.h"
 #include "platform/desktop_integration.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
@@ -59,7 +60,11 @@ void CreateController::showDocumentMenu(
       {.label = "", .separator = true}
   };
   for (std::size_t index = 0; index < items->size(); ++index) {
-    entries.push_back({.id = static_cast<int>(index), .label = (*items)[index].label, .glyph = "template"});
+    entries.push_back(
+        {.id = static_cast<int>(index),
+         .label = (*items)[index].label,
+         .glyph = std::string(luciole::contentTypeGlyph((*items)[index].contentType, (*items)[index].genericIconName))}
+    );
   }
   if (loading || items->empty() || listing.error) {
     entries.push_back(

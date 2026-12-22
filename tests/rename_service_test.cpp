@@ -3,6 +3,7 @@
 #include "fs/filename.h"
 #include "operations/rename_service.h"
 #include "test_check.h"
+#include "timestamp_fixture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -277,9 +278,9 @@ namespace {
     pump.prepare(service, fixture.root / raw);
     pump.rename(service, "readable");
     receipt = service.snapshot().receipt;
-    const auto time = fs::last_write_time(fixture.root / "readable");
+    const auto before = test::fileStamp(fixture.root / "readable");
     write(fixture.root / "readable", "changed");
-    fs::last_write_time(fixture.root / "readable", time);
+    test::restoreTimesAfterEdit(fixture.root / "readable", before);
     TEST_CHECK(service.replay(receipt));
     pump.until([&] { return !service.busy(); });
     TEST_CHECK(

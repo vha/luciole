@@ -120,7 +120,7 @@ public:
   // The system font changed: rebuild the file views and lay out the window and its popup again.
   void fontChanged();
 
-  bool initialize(const std::optional<std::string>& initialLocation);
+  void openLaunchLocation(const luciole::Location& location);
 
   // Select `items` once the current folder finishes loading; optionally open their Properties.
   void revealItems(std::vector<luciole::Location> items, bool properties);
@@ -136,6 +136,13 @@ public:
   }
   void reviewOperation(luciole::JobId id, bool retry);
   void transfersFinished(const std::vector<luciole::TransferResult>& results) override;
+  void
+  locationsChanged(std::span<const luciole::Location> locations, bool metadataOnly, bool includeMonitored) override;
+  void aliasesChanged(
+      std::span<const luciole::Location> originalLocations, std::span<const luciole::NativeMutationAlias> aliases,
+      bool metadataOnly, bool includeMonitored
+  ) override;
+  bool wantsNativeAliases() const override;
   void leaveDrive(const luciole::Location& root) override;
   bool driveReadersBusy(const luciole::Location& root) const override;
   // The shared thumbnail service changed.
@@ -162,7 +169,9 @@ public:
   // The window dispatcher's focus moved to `focused`.
   void focusChanged(InputArea* focused);
   void windowFocusChanged(bool entered);
+  void windowVisibilityChanged(bool visible);
   bool completeLocationOnTab(std::uint32_t modifiers);
+  bool locationSuggestionsContain(float x, float y) const;
   bool inlineRenameTab(bool reverse);
   void commitInlineRename();
   bool sidebarKey(const KeyboardEvent& event);
@@ -259,6 +268,14 @@ private:
   void pinTargets(const std::vector<luciole::DirectoryEntry>& targets);
   void unpinTargets(const std::vector<luciole::DirectoryEntry>& targets);
   void openPatternSelection(const luciole::ActionRequest& request);
+  void notifyLocationsChanged(
+      const std::function<
+          luciole::LocationImpact(const luciole::Location&, const luciole::DirectorySession&, bool recursive)>& impact,
+      bool metadataOnly = false, bool includeMonitored = false
+  );
+  void refreshIfStale();
+  void syncPolling();
+  void syncVisibleEntries();
 
   void actionError(std::string message) override;
   void setActionMessage(std::string message) override;
@@ -344,7 +361,6 @@ private:
   void pointerOverlay(InputDispatcher& input, const PointerEvent& event, float x, float y);
   bool millerPointer(const PointerEvent& event, float x, float y);
   void dispatchPointer(InputDispatcher& input, const PointerEvent& event, float x, float y);
-  std::uint32_t resizeEdges(float x, float y) const;
   bool escapeGesture(const KeyboardEvent& event);
   // Dispatches the first of `actions` whose table shortcut matches the key.
   bool dispatchShortcut(const KeyboardEvent& event, std::initializer_list<Action> actions);
@@ -504,7 +520,7 @@ private:
                               m_dragDrop};
   DragDropController m_dragDrop{*this,   m_connection, m_pins,    m_transferController, m_thumbnails,
                                 m_icons, m_miller,     m_sidebar, m_locationBar};
-  ArchiveController m_archiveController{*this, m_launcher, m_icons, m_connection, m_dragDrop};
+  ArchiveController m_archiveController{*this, m_launcher, m_icons, m_connection, m_dragDrop, m_preferences};
   FileKeyboardController m_fileKeys{*this, m_textInput, m_miller, m_menuController, m_locationBar, m_statusBar};
   StatusBarController m_statusBar{*this, m_animations, m_pins, m_settingsController, m_fileKeys};
   std::size_t m_gridZoom = 1;
@@ -534,8 +550,7 @@ private:
   std::optional<InputDispatcher::TabFocusSnapshot> m_stashedFocus;
   std::optional<luciole::BrowseViewport> m_inactiveViewport;
   std::function<void(WorkspaceCommand, std::optional<luciole::Location>)> m_workspaceRequest;
-  bool m_visible = false, m_active = false;
-  bool m_pendingProviderRefresh = false;
+  bool m_visible = false, m_active = false, m_windowVisible = true;
   luciole::TabId m_workspaceId;
   std::uint64_t m_nextFocusKey = 0;
   std::function<bool()> m_popupAvailable, m_hasOther;

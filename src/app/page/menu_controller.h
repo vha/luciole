@@ -89,7 +89,7 @@ private:
       std::vector<ContextMenuControlEntry>& entries, const luciole::ActionRequest& request,
       const luciole::DirectoryEntry& file
   ) const;
-  void showOpenInMenu(const luciole::ActionRequest& request);
+  void showOpenInMenu(std::function<std::optional<luciole::Location>()> resolveTarget);
   // Path and URI of the request's targets, or of its folder when `targets` is false.
   void showCopyLocationMenu(const luciole::ActionRequest& request, bool targets);
   // Sort fields and order as radios, then the sort toggles.

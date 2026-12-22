@@ -17,7 +17,6 @@
 #include "core/timer_manager.h"
 #include "core/ui_phase.h"
 #include "cursor-shape-v1-client-protocol.h"
-#include "fs/archive_type.h"
 #include "fs/background_job.h"
 #include "fs/drive_monitor.h"
 #include "fs/gio_ptr.h"
@@ -294,18 +293,10 @@ void BrowserPage::fontChanged() {
   }
 }
 
-bool BrowserPage::initialize(const std::optional<std::string>& initialLocation) {
-  if (!initialLocation) {
-    browser().home();
-  } else if (luciole::isSupportedArchive(luciole::Location::fromUri(*initialLocation), "")) {
-    // An archive handed over by another app opens its folder and browses it; the name check keeps folders sync.
-    (void)browser().openTypedText(*initialLocation, [this](const luciole::Location& archive) {
-      m_archiveController.browse(archive);
-    });
-  } else {
-    (void)browser().openText(*initialLocation);
-  }
-  return true;
+void BrowserPage::openLaunchLocation(const luciole::Location& location) {
+  browser().openLaunchLocation(location, [this](const luciole::Location& archive) {
+    m_archiveController.browse(archive);
+  });
 }
 
 void BrowserPage::revealItems(std::vector<luciole::Location> items, bool properties) {
@@ -435,26 +426,163 @@ bool BrowserPage::driveReadersBusy(const luciole::Location& root) const {
   return m_thumbnails.readingLocation(root) || (m_retiringPreview == root && m_preview.busy());
 }
 
-void BrowserPage::transfersFinished(const std::vector<luciole::TransferResult>& results) {
-  const auto refresh = [&](luciole::BrowserController& controller) {
-    const auto& current = controller.model().snapshot().location;
-    if (current
-        && !current->isNative()
-        && luciole::transferAffectsLocation(results, *current, !controller.searchQuery().empty())) {
-      if (m_visible) {
-        controller.refresh();
-      } else {
-        m_pendingProviderRefresh = true;
-      }
-    }
-  };
+void BrowserPage::notifyLocationsChanged(
+    const std::function<
+        luciole::LocationImpact(const luciole::Location&, const luciole::DirectorySession&, bool recursive)>& impact,
+    bool metadataOnly, bool includeMonitored
+) {
+  const bool shown = m_visible && m_windowVisible && !overlay();
   if (m_miller.enabled()) {
     for (const auto& column : m_miller.columns()) {
-      refresh(*column->browser);
+      column->browser->notifyLocationsChanged(impact, shown, metadataOnly, includeMonitored);
     }
   } else {
-    refresh(m_browser);
+    m_browser.notifyLocationsChanged(impact, shown, metadataOnly, includeMonitored);
   }
+  if (m_sidebar.hasPlaces()) {
+    m_sidebar.places().notifyLocationsChanged(
+        [&](const luciole::Location& location, const luciole::DirectorySession& session) {
+          return impact(location, session, false);
+        },
+        shown && m_sidebar.visible(), metadataOnly, includeMonitored
+    );
+  }
+}
+
+void BrowserPage::refreshIfStale() {
+  if (m_miller.enabled()) {
+    for (const auto& column : m_miller.columns()) {
+      column->browser->refreshIfStale();
+    }
+  } else {
+    m_browser.refreshIfStale();
+  }
+  if (m_sidebar.hasPlaces() && m_sidebar.visible()) {
+    m_sidebar.places().refreshIfStale();
+  }
+}
+
+void BrowserPage::syncPolling() {
+  const bool active = m_visible && m_windowVisible && !overlay();
+  const bool deferred = m_dragDrop.dragging()
+      || m_dragDrop.externalDragging()
+      || m_menuController.menu() != nullptr
+      || (m_renameController.editingFile() && !m_renameController.submittingFile());
+  if (m_miller.enabled()) {
+    m_browser.setUpdatesDeferred(false);
+    m_browser.setPollingActive(false);
+    const auto& columns = m_miller.columns();
+    const std::size_t focused = m_miller.focused();
+    const std::size_t deepest = columns.empty() ? 0 : columns.size() - 1;
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+      auto& controller = *columns[index]->browser;
+      controller.setUpdatesDeferred(deferred);
+      controller.setPollingActive(active && (index == focused || index == deepest));
+    }
+  } else {
+    m_browser.setUpdatesDeferred(deferred);
+    m_browser.setPollingActive(active);
+  }
+  if (m_sidebar.hasPlaces()) {
+    m_sidebar.places().setUpdatesDeferred(deferred);
+    m_sidebar.places().setPollingActive(active && m_sidebar.visible());
+  }
+}
+
+void BrowserPage::syncVisibleEntries() {
+  const auto collect = [](luciole::BrowserController& controller, const VirtualGridView* grid) {
+    constexpr std::size_t kMaxVisible = 32;
+    if (controller.monitored() || grid == nullptr) {
+      controller.setVisibleEntries({});
+      return;
+    }
+    const auto& rows = controller.model().rows();
+    const auto& selection = controller.model().selection();
+    std::vector<luciole::EntryId> ids;
+    ids.reserve(std::min(rows.size(), kMaxVisible));
+    const auto add = [&](luciole::EntryId id) {
+      if (ids.size() < kMaxVisible
+          && !controller.model().treeParent(id).has_value()
+          && !std::ranges::contains(ids, id)) {
+        ids.push_back(id);
+      }
+    };
+    if (selection.focused) {
+      add(*selection.focused);
+    }
+    if (const auto first = grid->firstVisibleIndex(); first && *first < rows.size()) {
+      const std::size_t columns = std::max<std::size_t>(1, grid->layoutColumnCount());
+      const std::size_t span = grid->pageItemStride() + (2 * columns);
+      const std::size_t end = *first + std::min(rows.size() - *first, span);
+      for (std::size_t index = *first; index < end && ids.size() < kMaxVisible; ++index) {
+        if (selection.selected.contains(rows[index])) {
+          add(rows[index]);
+        }
+      }
+      for (std::size_t index = *first; index < end && ids.size() < kMaxVisible; ++index) {
+        add(rows[index]);
+      }
+    }
+    controller.setVisibleEntries(std::move(ids));
+  };
+  if (m_miller.enabled()) {
+    const auto& columns = m_miller.columns();
+    const std::size_t focused = m_miller.focused();
+    const std::size_t deepest = columns.empty() ? 0 : columns.size() - 1;
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+      if (index == focused || index == deepest) {
+        collect(*columns[index]->browser, m_millerView ? m_millerView->view(index) : nullptr);
+      } else {
+        columns[index]->browser->setVisibleEntries({});
+      }
+    }
+  } else {
+    collect(m_browser, m_list);
+  }
+}
+
+void BrowserPage::transfersFinished(const std::vector<luciole::TransferResult>& results) {
+  notifyLocationsChanged([&](const luciole::Location& location, const luciole::DirectorySession&, bool recursive) {
+    return luciole::transferImpactOnLocation(results, location, recursive);
+  });
+}
+
+void BrowserPage::locationsChanged(
+    std::span<const luciole::Location> locations, bool metadataOnly, bool includeMonitored
+) {
+  notifyLocationsChanged(
+      [&](const luciole::Location& location, const luciole::DirectorySession&, bool recursive) {
+        return luciole::locationsImpactOnLocation(locations, location, recursive);
+      },
+      metadataOnly, includeMonitored
+  );
+}
+
+void BrowserPage::aliasesChanged(
+    std::span<const luciole::Location> originalLocations, std::span<const luciole::NativeMutationAlias> aliases,
+    bool metadataOnly, bool includeMonitored
+) {
+  notifyLocationsChanged(
+      [&](const luciole::Location& location, const luciole::DirectorySession& session, bool recursive) {
+        if (luciole::locationsImpactOnLocation(originalLocations, location, recursive).affected) {
+          return luciole::LocationImpact{};
+        }
+        return luciole::aliasesImpactOnFolder(aliases, session.folderIdentity());
+      },
+      metadataOnly, includeMonitored
+  );
+}
+
+bool BrowserPage::wantsNativeAliases() const {
+  if (m_sidebar.hasPlaces() && m_sidebar.places().hasUnmonitoredNative()) {
+    return true;
+  }
+  if (m_miller.enabled()) {
+    return std::ranges::any_of(m_miller.columns(), [](const auto& column) {
+      return column->browser->hasUnmonitoredNative();
+    });
+  }
+  return m_browser.hasUnmonitoredNative();
 }
 
 luciole::BrowserSettings BrowserPage::options() const {
@@ -512,7 +640,10 @@ void BrowserPage::clipboardChanged() {
   m_surface->requestUpdate();
 }
 
-void BrowserPage::clearExternalDrop() { m_dragDrop.clearExternalDrop(); }
+void BrowserPage::clearExternalDrop() {
+  m_dragDrop.clearExternalDrop();
+  syncPolling();
+}
 
 const std::vector<luciole::Bookmark>* BrowserPage::draggedFolders() const { return m_dragDrop.draggedFolders(); }
 
@@ -525,11 +656,14 @@ luciole::FileDropTarget BrowserPage::externalDrop(float x, float y, const std::v
       || popup()
       || m_renameController.editingFile()
       || actionContext().operationsBusy) {
+    syncPolling();
     return {};
   }
   m_pointerX = x;
   m_pointerY = y;
-  return m_dragDrop.externalDrop(x, y, pins);
+  auto target = m_dragDrop.externalDrop(x, y, pins);
+  syncPolling();
+  return target;
 }
 
 luciole::FileDropTarget BrowserPage::externalDestination(const luciole::Location& destination, LayoutRect rect) {
@@ -543,7 +677,11 @@ void BrowserPage::iconsReady() {
   }
 }
 
-void BrowserPage::reusePlacesFrom(BrowserPage& previous) { m_sidebar.reuseFrom(previous.m_sidebar); }
+void BrowserPage::reusePlacesFrom(BrowserPage& previous) {
+  m_sidebar.reuseFrom(previous.m_sidebar);
+  syncPolling();
+  previous.syncPolling();
+}
 
 void BrowserPage::workspaceError(const std::string& message) { actionError(message); }
 
@@ -567,6 +705,9 @@ void BrowserPage::focusChanged(InputArea* focused) {
 }
 
 bool BrowserPage::completeLocationOnTab(std::uint32_t modifiers) { return m_locationBar.completeOnTab(modifiers); }
+bool BrowserPage::locationSuggestionsContain(float x, float y) const {
+  return !overlay() && m_locationBar.completionsContain(x, y);
+}
 bool BrowserPage::inlineRenameTab(bool reverse) { return m_renameController.tabKey(reverse); }
 void BrowserPage::commitInlineRename() { m_renameController.commitOrCancelInline(); }
 bool BrowserPage::sidebarKey(const KeyboardEvent& event) { return m_sidebar.key(event); }
@@ -618,6 +759,15 @@ void BrowserPage::windowFocusChanged(bool entered) {
   m_popupDispatcher.setTextInputContext(m_popupSurface->wlSurface(), &m_textInput, true, m_surface->wlSurface());
 }
 
+void BrowserPage::windowVisibilityChanged(bool visible) {
+  const bool becameVisible = m_visible && visible && !m_windowVisible;
+  m_windowVisible = visible;
+  if (becameVisible && !overlay()) {
+    refreshIfStale();
+  }
+  syncPolling();
+}
+
 void BrowserPage::configurationChanged() {
   m_operations.parentConfigured();
   m_dragDrop.clearExternalDrop();
@@ -665,7 +815,9 @@ bool BrowserPage::overlay() const { return m_archiveController.open() || m_diskU
 bool BrowserPage::videoFullscreen() const { return m_previewController.fullscreen(); }
 
 void BrowserPage::overlayNavigate(bool back) {
-  if (m_diskUsageController.open()) {
+  if (m_archiveController.open()) {
+    m_archiveController.navigateHistory(back);
+  } else if (m_diskUsageController.open()) {
     m_diskUsageController.navigateHistory(back);
   }
 }
@@ -730,18 +882,11 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
     syncClockRefresh();
     m_appliedViewMode.reset();
     m_pendingHistoryViewport = m_inactiveViewport;
-    if (std::exchange(m_pendingProviderRefresh, false)) {
-      if (m_miller.enabled()) {
-        for (const auto& column : m_miller.columns()) {
-          if (!column->location.isNative()) {
-            column->browser->refresh();
-          }
-        }
-      } else {
-        m_browser.refresh();
-      }
-    }
   }
+  if (m_windowVisible && !overlay()) {
+    refreshIfStale();
+  }
+  syncPolling();
   const bool split = m_hasOther && m_hasOther();
   m_paneHeader->setVisible(split);
   m_paneHeader->setParticipatesInLayout(split);
@@ -792,6 +937,7 @@ void BrowserPage::deactivate() {
   closePopup();
   m_fileKeys.clearTypeahead();
   m_dragDrop.cancelDrag();
+  syncPolling();
 }
 
 void BrowserPage::hide() {
@@ -816,6 +962,7 @@ void BrowserPage::hide() {
   }
   m_visible = false;
   syncClockRefresh();
+  syncPolling();
 }
 
 void BrowserPage::mount(Node& host) {
@@ -967,6 +1114,10 @@ void BrowserPage::pointer(const PointerEvent& event) {
       return;
     }
   }
+  if (page && locationSuggestionsContain(x, y) && !m_dragDrop.dragging()) {
+    pointerOverlay(*input, event, x, y);
+    return;
+  }
   if (page && sidebarOverlays(x, y) && !m_dragDrop.dragging()) {
     if (event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_MIDDLE && m_workspaceRequest) {
       (void)openInNewTab(x, y);
@@ -1037,19 +1188,6 @@ void BrowserPage::pointer(const PointerEvent& event) {
   }
   if (page && m_locationBar.press(event, x, y)) {
     return;
-  }
-  if (page
-      && event.type == PointerEvent::Type::Button
-      && event.pressed
-      && event.button == BTN_LEFT
-      && !m_surface->serverDecorated()
-      && !m_surface->maximized()
-      && !m_surface->fullscreen()) {
-    const auto edges = resizeEdges(x, y);
-    if (edges != XDG_TOPLEVEL_RESIZE_EDGE_NONE) {
-      m_surface->beginResize(event.serial, edges);
-      return;
-    }
   }
   dispatchPointer(*input, event, x, y);
   if (input == &m_submenus.dispatcher() && event.type != PointerEvent::Type::Leave) {
@@ -1515,7 +1653,8 @@ luciole::ActionContext BrowserPage::actionContext() const {
       .context = browser().contextSerial(),
       .query = browser().searchQuery(),
       .canBack = m_miller.enabled() ? m_miller.canBack() : m_browser.canBack(),
-      .canForward = m_miller.enabled() ? m_miller.canForward() : m_browser.canForward(),
+      .canForward =
+          (m_miller.enabled() ? m_miller.canForward() : m_browser.canForward()) || m_archiveController.canReenter(),
       .canUp = browser().canUp(),
       .operationsBusy =
           m_jobs.busy() || m_transferController.pastePending() || m_transferController.extractionPending(),
@@ -1845,6 +1984,21 @@ void BrowserPage::runAction(
       }},
       {Action::DiskUsage,
        [](BrowserPage& page, const Call& call) { page.m_diskUsageController.open(*call.request.folder); }},
+      {Action::NewTab, [](BrowserPage& page, const Call&) {
+        page.requestWorkspace(WorkspaceCommand::NewTab, std::nullopt, std::nullopt);
+      }},
+      {Action::NewWindow, [](BrowserPage& page, const Call&) {
+        page.requestWorkspace(WorkspaceCommand::NewWindow, std::nullopt, std::nullopt);
+      }},
+      {Action::SplitView, [](BrowserPage& page, const Call&) {
+        page.requestWorkspace(WorkspaceCommand::Split, std::nullopt, std::nullopt);
+      }},
+      {Action::CloseWindow, [](BrowserPage& page, const Call&) {
+        page.requestWorkspace(WorkspaceCommand::CloseWindow, std::nullopt, std::nullopt);
+      }},
+      {Action::ClosePane, [](BrowserPage& page, const Call&) {
+        page.requestWorkspace(WorkspaceCommand::ClosePane, std::nullopt, std::nullopt);
+      }},
       {Action::KeyboardShortcuts, [](BrowserPage& page, const Call&) { page.m_shortcutsController.open(); }},
   });
   static_assert(luciole::actionTableInOrder(kHandlers));
@@ -2060,6 +2214,10 @@ void BrowserPage::revealOnReload(std::vector<luciole::Location> targets) {
 }
 
 void BrowserPage::navigateHistory(bool back) {
+  if (!back && m_archiveController.canReenter()) {
+    m_archiveController.reenter();
+    return;
+  }
   if (!m_miller.enabled()) {
     (void)(back ? m_browser.back() : m_browser.forward());
     return;
@@ -2139,6 +2297,7 @@ void BrowserPage::setRenamingEntry(std::optional<luciole::EntryId> entry, bool c
     m_listAdapter.setRenamingEntry(entry);
     m_gridAdapter.setRenamingEntry(entry);
   }
+  syncPolling();
 }
 
 std::optional<LayoutRect> BrowserPage::entryNameRect(luciole::EntryId id, float singleLineHeight) const {
@@ -2392,6 +2551,9 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
     if (before.toolbarOrder != settings.toolbarOrder) {
       arrangeToolbar();
     }
+    if (before.showSearchField && !settings.showSearchField) {
+      m_locationBar.hideUnusedSearch();
+    }
     showToolbarButtons();
   }
   m_browserDirty = true;
@@ -2408,6 +2570,7 @@ void BrowserPage::showToolbarButtons() {
     node->setVisible(show);
     node->setParticipatesInLayout(show);
   }
+  m_locationBar.syncSearchVisibility();
 }
 
 void BrowserPage::syncClockRefresh() {
@@ -2430,7 +2593,10 @@ void BrowserPage::syncClockRefresh() {
   }
 }
 
-void BrowserPage::cancelDrag() { m_dragDrop.cancelDrag(); }
+void BrowserPage::cancelDrag() {
+  m_dragDrop.cancelDrag();
+  syncPolling();
+}
 
 void BrowserPage::captureViewAnchor() {
   if (m_list == nullptr) {
@@ -2885,22 +3051,6 @@ void BrowserPage::revealPendingTargets() {
   }
 }
 
-std::uint32_t BrowserPage::resizeEdges(float x, float y) const {
-  const bool left = x<6, right = x> static_cast<float>(m_surface->width()) - 6;
-  const bool top = y<6, bottom = y> static_cast<float>(m_surface->height()) - 6;
-  if (top) {
-    return left ? XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT
-        : right ? XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT
-                : XDG_TOPLEVEL_RESIZE_EDGE_TOP;
-  }
-  if (bottom) {
-    return left ? XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT
-        : right ? XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT
-                : XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
-  }
-  return left ? XDG_TOPLEVEL_RESIZE_EDGE_LEFT : right ? XDG_TOPLEVEL_RESIZE_EDGE_RIGHT : XDG_TOPLEVEL_RESIZE_EDGE_NONE;
-}
-
 void BrowserPage::prepareFrame(bool, bool layout) {
   if (!m_renderer.makeCurrent(m_surface->renderTarget())) {
     return;
@@ -2938,6 +3088,7 @@ void BrowserPage::prepareFrame(bool, bool layout) {
     m_millerView->loadVisible();
   }
   m_miller.synchronize();
+  syncPolling();
   if (m_browserDirty || m_appliedViewMode != m_viewMode) {
     const bool restoreFocus = m_miller.enabled()
         && m_lastBrowser != &browser()
@@ -3079,6 +3230,10 @@ void BrowserPage::layoutFrame(Renderer& renderer) {
     m_body->arrange(renderer, m_pageBounds);
     m_detailsHeader.layoutHeader(renderer);
   }
+  if (!m_miller.enabled()) {
+    (m_viewMode == luciole::ViewMode::Grid ? m_gridAdapter : m_listAdapter).finishLayout();
+  }
+  syncVisibleEntries();
   m_statusBar.arrange(renderer, m_pageBounds.width, m_pageBounds.height);
   const bool columnHoverDirty = m_detailsHeader.takeHoverDirty();
   if (columnOrderChanged || columnHoverDirty) {
@@ -3252,11 +3407,13 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
       }
     });
   }
+  // Hidden until the window takes it, so a pane that was never active (a restored split) shows no stray copy.
   auto toolbar = ui::row(
       {.out = &m_toolbar,
        .align = FlexAlign::Center,
        .paddingV = (kNavigationToolbarHeight - Style::controlHeight) * 0.5F,
-       .paddingH = kWorkspaceInset},
+       .paddingH = kWorkspaceInset,
+       .visible = false},
       std::move(clicks)
   );
   // In ToolbarItem order; arrangeToolbar() places them in the saved order.
@@ -3506,6 +3663,7 @@ void BrowserPage::closePopup() {
   m_popupDispatcher.setFocusChangeCallback({});
   m_activePopup.release();
   m_menuController.menuClosed();
+  syncPolling();
   m_popupSurface.reset();
   m_popupDismiss = PopupDismiss::OutsideClick;
   dispatcher().setTextInputContext(m_surface->wlSurface(), &m_textInput);
@@ -3765,6 +3923,7 @@ void BrowserPage::openPopup(
   m_locationBar.clearCompletions();
   dispatcher().setTextInputContext(nullptr, nullptr);
   m_menuController.setMenu(menu);
+  syncPolling();
   m_popupDismiss = dismiss;
   m_activePopup.open(std::move(scene), content);
   m_popupSurface = std::make_unique<PopupSurface>(m_connection);

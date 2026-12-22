@@ -20,6 +20,7 @@ class Label;
 class PageContext;
 class Renderer;
 class SettingsController;
+class Spinner;
 
 // The status tab docked to the bottom of the page body and the empty-folder notice: the last
 // action message, search and selection summaries, free space, and the notice shown in place of an empty file list.
@@ -62,6 +63,7 @@ private:
   FileKeyboardController& m_keys;
   std::string m_actionError;
   Timer m_messageTimer;
+  Timer m_chooserLoadingDelay;
   std::uint64_t m_statusContext = 0;
   bool m_contextLoaded = false;
   std::optional<std::uint64_t> m_freeBytes;
@@ -72,6 +74,8 @@ private:
   bool m_freeSpaceAvailable = false;
   bool m_needed = false;
   float m_reveal = 0.0F;
+  Spinner* m_noticeSpinner = nullptr;
+  Spinner* m_statusSpinner = nullptr;
   Glyph* m_noticeGlyph = nullptr;
   Label* m_notice = nullptr;
   Label* m_noticeDetail = nullptr;

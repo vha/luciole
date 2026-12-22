@@ -97,6 +97,7 @@ bool luciole::DirectoryModel::applySnapshot(
     auto& presentation = presentations[i];
     // An ID keeps its keys while its display name is unchanged.
     const auto previous = reuse ? m_sourceSlots[sourceSlot(m_sourceSlots, m_snapshot.entries, brief.id)] : kNoRow;
+    presentation.firstSeen = previous == kNoRow ? snapshot.generation : m_presentations[previous].firstSeen;
     if (previous != kNoRow && m_snapshot.entries.brief(previous).displayName == brief.displayName) {
       const auto& kept = m_presentations[previous];
       presentation.sortKey = appendKey(this->keyText(kept.sortKey));
@@ -288,6 +289,10 @@ bool luciole::DirectoryModel::metadataPending(std::span<const EntryId> ids, std:
 void luciole::DirectoryModel::requestDetails(EntryId id, std::uint8_t details) const {
   const std::array ids{id};
   (void)metadataPending(ids, details);
+}
+bool luciole::DirectoryModel::insertedAfter(EntryId id, std::uint64_t generation) const {
+  const auto source = sourceOf(id);
+  return source && m_presentations[*source].firstSeen > generation;
 }
 std::string_view luciole::DirectoryModel::typeLabel(EntryId id) const {
   const auto source = sourceOf(id);
@@ -509,8 +514,15 @@ void luciole::DirectoryModel::rebuildProjection(bool resort) {
            numeric ? sortNumber(entry.id, m_snapshot.entries.known(source)) : std::nullopt}
       );
     }
+    // Sidebar roots keep their source order. Only sort their children, since equal volume labels
+    // have no URI to break a tie until the volumes are mounted.
+    auto sortable = std::ranges::subrange(items);
+    if (m_preserveRootOrder) {
+      sortable =
+          std::ranges::partition(items, [this](const SortItem& item) { return !m_treeParents.contains(item.id); });
+    }
     std::vector<std::string> tieUris(m_snapshot.entries.size());
-    std::ranges::sort(items, [this, &tieUris](const SortItem& left, const SortItem& right) {
+    std::ranges::sort(sortable, [this, &tieUris](const SortItem& left, const SortItem& right) {
       return less(left, right, tieUris);
     });
     m_sortedSources.clear();

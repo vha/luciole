@@ -61,7 +61,7 @@
       "needs-native": "Öffne zuerst einen verfügbaren lokalen Ordner.",
       "needs-open": "Öffne zuerst einen Ordner.",
       "needs-phone-storage": "Öffne zuerst einen Speicher auf dem Telefon.",
-      "needs-supported": "Öffne zuerst einen verfügbaren lokalen oder unterstützten Remote-Ordner.",
+      "needs-supported": "Öffnen Sie einen verfügbaren lokalen Ordner, einen Geräteordner oder einen unterstützten Remote-Ordner.",
       "normal-access": "Zum normalen Zugriff zurückkehren",
       "open-admin": "Als Administrator öffnen",
       "open-individually": "Ordner einzeln öffnen.",
@@ -79,6 +79,7 @@
       "add-separator": "Trennlinie darunter hinzufügen",
       "change-icon": "Symbol ändern…",
       "close-pane": "Bereich schließen",
+      "close-window": "Fenster schließen",
       "copy-location": "Speicherort kopieren",
       "copy-other-pane": "In anderen Bereich kopieren",
       "empty-trash": "Papierkorb leeren…",
@@ -109,6 +110,7 @@
       "reset-column-visibility": "Spaltensichtbarkeit zurücksetzen",
       "reset-column-width": "Spaltenbreite zurücksetzen",
       "reset-column-widths": "Alle Spaltenbreiten zurücksetzen",
+      "search-field": "Suchfeld",
       "separator-missing": "Diese Trennlinie ist nicht mehr verfügbar.",
       "show-all-columns": "Alle Spalten anzeigen",
       "sibling-folders": "Geschwisterordner",
@@ -207,7 +209,7 @@
       "label": "Auswahl…",
       "listing-unavailable": "Die Liste ist für die Auswahl nicht verfügbar.",
       "metadata-missing": "Objektmetadaten sind nicht verfügbar. Aktualisiere die Ansicht und versuche es erneut.",
-      "needs-accessible": "Wähle zugängliche lokale oder unterstützte Netzwerkdateien oder Ordner außerhalb des Papierkorbs aus.",
+      "needs-accessible": "Wählen Sie zugängliche lokale Dateien oder Ordner, Dateien oder Ordner auf dem Gerät oder unterstützte Remote-Dateien oder -Ordner außerhalb des Papierkorbs aus.",
       "needs-item": "Wähle zuerst ein Objekt aus.",
       "needs-link": "Wähle einen Link aus.",
       "needs-local-idle": "Wähle einen lokalen Ordner aus und warte, bis Dateivorgänge abgeschlossen sind.",
@@ -240,7 +242,7 @@
       "empty": "Papierkorb leeren…",
       "loading": "Warte, bis der Papierkorb geladen wurde.",
       "move": "In den Papierkorb verschieben",
-      "needs-deletable": "Wähle löschbare native Elemente außerhalb des Papierkorbs aus.",
+      "needs-deletable": "Wählen Sie löschbare Elemente an einem unterstützten Speicherort aus.",
       "needs-trashed": "Wähle Elemente zuerst direkt im Papierkorb aus.",
       "origin-unavailable": "Der ursprüngliche Speicherort ist nicht verfügbar.",
       "origin-unavailable-some": "Der ursprüngliche Speicherort ist für eines oder mehrere der ausgewählten Elemente nicht verfügbar.",
@@ -352,7 +354,7 @@
       "expanded-size-limit": "Archiv überschreitet das Limit für die entpackte Größe.",
       "extract-start-failed": "Extrahierung konnte nicht gestartet werden.",
       "item-open-failed": "Archiv-Element konnte nicht geöffnet werden",
-      "native-only": "Archive unterstützen derzeit nur native Dateien und Ordner.",
+      "native-only": "Archive unterstützen derzeit nur lokale Dateien und Ordner.",
       "no-writer": "Kein Archiv-Schreibprogramm verfügbar.",
       "publish-start-failed": "Die Archivveröffentlichung konnte nicht gestartet werden.",
       "read-failed": "Archiv konnte nicht geöffnet werden.",
@@ -396,8 +398,8 @@
       "folder-replaced": "Der Archivordner wurde verschoben oder ersetzt.",
       "ordinary-file-required": "Dieser Anbieter benötigt eine gewöhnliche Archivdatei.",
       "part-changed": "Ein Archivteil wurde geändert. Lade den Archivinhalt neu.",
-      "part-read-failed": "Archivteil konnte nicht gelesen werden",
-      "part-truncated": "Ein Archivteil wurde während dieses Vorgangs abgeschnitten.",
+      "part-read-failed": "Ein Teil des Archivs konnte nicht gelesen werden",
+      "part-truncated": "Ein Teil des Archivs wurde während dieses Vorgangs abgeschnitten.",
       "seek-before-start": "Die Archivpositionierung liegt vor der Eingabe.",
       "seek-origin-invalid": "Ungültiger Ursprung für die Archivpositionierung.",
       "seek-past-end": "Die Archivpositionierung überschreitet den Eingabebereich.",
@@ -482,6 +484,7 @@
       "command-required": "Verschlüsselte 7z- und RAR-Archive erfordern einen installierten 7-Zip-Befehl (7zz oder 7z).",
       "encrypted-links-unsupported": "Verschlüsselte 7z-Link-Metadaten werden noch nicht unterstützt.",
       "extract-limit": "Der 7-Zip-Befehl konnte dieses Archiv nicht innerhalb seiner Limits entpacken.",
+      "header-invalid": "Der 7z-Header ist beschädigt oder unvollständig.",
       "header-unlock-failed": "Der 7z-Header konnte nicht entsperrt werden.",
       "listing-invalid": "Der 7-Zip-Befehl hat eine ungültige Liste zurückgegeben.",
       "members-unlock-failed": "Die ausgewählten 7z-Elemente konnten nicht entsperrt werden.",
@@ -893,6 +896,7 @@
     },
     "kind": {
       "archive": "Archivvorgang",
+      "archive-drag": "Archiv für Drag & Drop vorbereiten",
       "batch-rename": "Mehrfach umbenennen",
       "copy": "Dateien kopieren",
       "create-document": "Dokument erstellen",
@@ -1919,7 +1923,7 @@
       "label": "Kompakte Kontextmenüs"
     },
     "confirm-deletion": {
-      "hint": "Vor dem Löschen ohne Papierkorb nachfragen; Papierkorb leeren fragt immer nach",
+      "hint": "Vor der endgültigen Löschung nachfragen; wenn „Papierkorb“ und „Papierkorb leeren“ nicht verfügbar sind, immer nachfragen",
       "label": "Endgültiges Löschen bestätigen"
     },
     "confirm-removal": {
@@ -2145,6 +2149,10 @@
       "placeholder": "Einstellungen durchsuchen",
       "title": "Einstellungen – Suche"
     },
+    "search-field": {
+      "hint": "Wird bei der Suche oder beim Filtern weiterhin angezeigt",
+      "label": "Suchfeld"
+    },
     "section": {
       "appearance": "Erscheinungsbild",
       "file-picker": "Dateiauswahl",
@@ -2163,7 +2171,7 @@
       "label": "Sicherungsdateien anzeigen (*~)"
     },
     "show-delete": {
-      "hint": "Shift+Delete funktioniert in beide Richtungen",
+      "hint": "Diese Aktion auch dort anzeigen, wo „In den Papierkorb verschieben“ verfügbar ist",
       "label": "\"Permanent löschen\" im Kontextmenü anzeigen"
     },
     "show-drives": {
@@ -2470,6 +2478,7 @@
       "home": "Persönlich",
       "music": "Musik",
       "pictures": "Bilder",
+      "projects": "Projekte",
       "public": "Öffentlich",
       "templates": "Vorlagen",
       "trash": "Papierkorb",
@@ -2653,6 +2662,7 @@
       "clone-failed": "Quelle konnte nicht geklont werden",
       "close-failed": "Kopierte Datei konnte nicht geschlossen werden",
       "copy-failed": "Quelle konnte nicht kopiert werden",
+      "crosses-mount": "Elemente können nicht über eine Mount-Grenze hinweg entfernt werden.",
       "inspect-failed": "Element konnte nicht überprüft werden",
       "inspect-parent-failed": "Übergeordneter Ordner konnte nicht überprüft werden",
       "link-metadata-failed": "Link-Metadaten konnten nicht beibehalten werden",
@@ -2664,6 +2674,7 @@
       "read-folder-failed": "Ordner konnte nicht gelesen werden",
       "readlink-failed": "Symbolischer Link konnte nicht gelesen werden",
       "remove-source-failed": "Kopierte Quelle konnte nicht entfernt werden",
+      "size-mismatch": "Die Größe der kopierten Datei stimmt nicht mit der der Quelldatei überein.",
       "source-changed": "Die Quelle hat sich während der Übertragung geändert.",
       "source-folder-changed": "Der Quellordner hat sich geändert.",
       "special-file": "Spezialdateien können nicht übertragen werden.",
@@ -2745,7 +2756,7 @@
       "request-extraction": "Das Entpacken konnte nicht angefordert werden: {error}",
       "trash-move-start": "Das Verschieben der Elemente aus dem Papierkorb konnte nicht gestartet werden.",
       "trash-source": "Elemente direkt aus dem Papierkorb in einen lokalen Ordner verschieben.",
-      "unsupported-location": "Dateiübertragungen unterstützen lokale und eingehängte SFTP-, SMB- oder WebDAV-Ordner außerhalb des Papierkorbs."
+      "unsupported-location": "Für Dateiübertragungen sind unterstützte lokale Speicherorte, Geräte oder eingebundene Remote-Speicherorte außerhalb des Papierkorbs erforderlich."
     },
     "history-tree": {
       "cancelled": "Aufzeichnung des Übertragungsverlaufs abgebrochen.",
@@ -2857,13 +2868,14 @@
       "symlink-failed": "Symbolische Verknüpfung konnte nicht erstellt werden",
       "symlink-namespace": "Symbolische Verknüpfungen erfordern denselben lokalen oder SFTP-Server-Namensraum.",
       "too-many-sources": "Zu viele Übertragungsquellen.",
-      "unsupported-location": "Diese Übertragung erfordert lokale oder eingehängte SFTP-, SMB- oder WebDAV-Speicherorte."
+      "unsupported-location": "Für diese Übertragung sind unterstützte lokale Speicherorte, Geräte oder eingebundene Remote-Speicherorte erforderlich."
     },
     "provider-item": {
       "cancelled": "Vorgang abgebrochen.",
       "changed": "Das Element hat sich geändert. Öffne diese Aktion erneut.",
       "contains-mount": "Ein Ordner, der einen Einhängepunkt enthält, kann nicht dauerhaft gelöscht werden.",
       "cycle": "Der Ordner enthält einen Dateisystemkreislauf.",
+      "delete-denied": "Der Anbieter lässt das Löschen dieses Eintrags nicht zu.",
       "invalid-name": "Der Anbieter hat einen ungültigen Dateinamen zurückgegeben.",
       "not-folder": "Das Ziel ist kein Ordner.",
       "replaced": "Das Element wurde verschoben oder ersetzt. Öffne diese Aktion erneut.",
@@ -2988,6 +3000,9 @@
       "place-failed": "Element konnte nicht im Ziel platziert werden",
       "prepare-failed": "Ziel konnte nicht vorbereitet werden",
       "previous-retained": "Das vorherige Ziel hat sich geändert und wurde in {name} beibehalten",
+      "rclone-copy-only": "Es können nur normale Dateien und Ordner auf eine rclone-Einbindung kopiert werden. Wählen Sie „Kopieren“ und überprüfen Sie den Upload, bevor Sie die Originale löschen.",
+      "rclone-partial": "{error} Überprüfen Sie {path} auf unvollständige Dateien.",
+      "rclone-replace": "Diese rclone-Einbindung kann vorhandene Elemente nicht sicher ersetzen. Wählen Sie „Beides behalten“ oder „Überspringen“.",
       "remove-merged-failed": "Der leere zusammengeführte Quellordner konnte nicht entfernt werden",
       "remove-staging-failed": "Das Staging konnte vor dem Zusammenführen nicht entfernt werden: {name}",
       "replace-removes-source": "Ein Ersetzen würde die Übertragungsquelle entfernen.",

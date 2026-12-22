@@ -233,6 +233,17 @@ namespace {
     peer.until([&] { return completed; });
     peer.until([&] { return !peer.requests[0]->token; });
   }
+  void startupEnvironment() {
+    g_setenv("XDG_ACTIVATION_TOKEN", "desktop-launch", true);
+    g_setenv("DESKTOP_STARTUP_ID", "legacy-id", true);
+    TEST_CHECK(luciole::takeStartupActivationToken() == "desktop-launch");
+    TEST_CHECK(!g_getenv("XDG_ACTIVATION_TOKEN") && !g_getenv("DESKTOP_STARTUP_ID"));
+    TEST_CHECK(luciole::takeStartupActivationToken().empty());
+
+    g_setenv("DESKTOP_STARTUP_ID", "legacy-only", true);
+    TEST_CHECK(luciole::takeStartupActivationToken().empty());
+    TEST_CHECK(!g_getenv("DESKTOP_STARTUP_ID"));
+  }
   void contexts() {
     g_setenv("XDG_ACTIVATION_TOKEN", "inherited-stale", true);
     g_setenv("DESKTOP_STARTUP_ID", "inherited-startup", true);
@@ -259,6 +270,7 @@ namespace {
   }
 } // namespace
 int main() {
+  startupEnvironment();
   protocol();
   callbackTeardown();
   selfRelease();

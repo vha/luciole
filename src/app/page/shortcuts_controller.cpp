@@ -174,6 +174,9 @@ void ShortcutsController::open() {
   }
   heading(i18n::tr("shortcuts.section.commands"));
   std::array<bool, luciole::kKeybindCommandCount> listed{};
+  for (const auto command : {K::NewTab, K::NewWindow, K::SplitView, K::CloseWindow, K::ClosePane}) {
+    listed[std::to_underlying(command)] = true;
+  }
   for (const auto& definition : luciole::ActionRegistry::definitions()) {
     if (definition.keybind && std::exchange(listed[std::to_underlying(*definition.keybind)], true)) {
       continue;

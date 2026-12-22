@@ -129,7 +129,8 @@ std::string luciole::CreationStage::recoveryPath() const {
   if (!current.empty()) {
     return current + "/item";
   }
-  // Detached mounts can produce root-relative procfs names. Keep the last verified creation path instead.
+  // Detached mounts can produce root-relative procfs names. Keep the last verified creation path instead; the
+  // descriptor path fallback works only while this process lives.
   return !m_originalPath.empty() ? m_originalPath + "/item"
                                  : "/proc/" + std::to_string(::getpid()) + "/fd/" + std::to_string(fd()) + "/item";
 }

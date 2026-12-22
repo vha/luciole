@@ -240,19 +240,21 @@ namespace luciole::archive_work {
     const Fd parent = opened(::open(path.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     return {path.parent_path().native(), name};
   }
-  [[noreturn]] void archiveError(struct archive* value, Work& work) {
+  [[noreturn]] void archiveError(struct archive* value, Work& work, bool reading) {
     if (work.failure) {
       std::rethrow_exception(work.failure);
     }
-    throwFileError(
-        FileErrorKind::Other,
-        archive_error_string(value) ? std::string(archive_error_string(value))
-                                    : i18n::tr("archive.error.backend-failed")
-    );
+    if (const char* message = archive_error_string(value)) {
+      throwFileError(FileErrorKind::Other, message);
+    }
+    if (reading) {
+      throwFileError(FileErrorKind::InvalidArgument, i18n::tr("archive.error.damaged"));
+    }
+    throwFileError(FileErrorKind::Other, i18n::tr("archive.error.backend-failed"));
   }
-  void requireArchive(int status, struct archive* value, Work& work) {
+  void requireArchive(int status, struct archive* value, Work& work, bool reading) {
     if (status != ARCHIVE_OK) {
-      archiveError(value, work);
+      archiveError(value, work, reading);
     }
   }
 } // namespace luciole::archive_work

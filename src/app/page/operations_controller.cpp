@@ -6,6 +6,7 @@
 #include "clipboard/text_clipboard.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
+#include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/builders.h"
 #include "ui/controls/operations_view.h"
@@ -63,14 +64,26 @@ void OperationsController::markDirty() {
   m_page.surface().requestUpdate();
 }
 
-float OperationsController::popupHeight(std::size_t count) const {
-  const float limit = std::min(520.0F, static_cast<float>(m_page.surface().height()) - 96.0F);
-  // Once laid out, the popover keeps its header and footer and fits the rows; the estimate only sizes the first frame.
-  if (m_view && m_view->height() > 0.0F && m_page.popupSurface()) {
-    const float chrome = static_cast<float>(m_page.popupSurface()->height()) - m_view->height();
-    return std::min(limit, std::ceil(chrome + m_view->contentHeight()));
+namespace {
+  float popupWidth(float parentWidth) { return std::clamp(parentWidth - 32.0F, 1.0F, 484.0F); }
+
+  constexpr float fitHeight(float parentHeight, float chrome, float rows) {
+    return std::clamp(chrome + rows, 1.0F, std::clamp(parentHeight - 96.0F, 1.0F, 520.0F));
   }
-  return std::min(limit, 160.0F + 116.0F * static_cast<float>(std::min(count, std::size_t{3})));
+
+  static_assert(fitHeight(720, 64, 32) == 96);
+  static_assert(fitHeight(720, -90, 32) == 1);
+  static_assert(fitHeight(38, 64, 32) == 1);
+} // namespace
+
+float OperationsController::popupHeight(std::size_t count) const {
+  const auto parentHeight = static_cast<float>(m_page.surface().height());
+  if (m_view && m_view->height() > 0.0F) {
+    // The surface may already have a new configure. Measure chrome and rows from the same layout.
+    const float chrome = m_view->parent()->height() - m_view->height();
+    return std::ceil(fitHeight(parentHeight, chrome, m_view->contentHeight()));
+  }
+  return fitHeight(parentHeight, 160.0F, 116.0F * static_cast<float>(std::min(count, std::size_t{3})));
 }
 
 // A thin bar along the button's bottom edge, placed outside the button's layout.
@@ -132,6 +145,50 @@ void OperationsController::showButtonSpinner(bool spinning) {
   }
 }
 
+void OperationsController::pulseButton() {
+  auto* animations = m_button->animationManager();
+  if (m_view || !m_button->visible() || m_button->width() <= 0.0F || animations == nullptr) {
+    return;
+  }
+  constexpr float kRingMs = 900.0F;
+  constexpr float kStaggerMs = 260.0F;
+  // Grown by size, not scale, so the outline stays thin and its corners stay concentric with the button's.
+  constexpr float kSpread = 9.0F;
+  for (int ring = 0; ring < 2; ++ring) {
+    auto* box = static_cast<Box*>(m_button->addChild(
+        ui::box(
+            {.border = colorSpecFromRole(ColorRole::Primary),
+             .borderWidth = 1.5F,
+             .styleRadius = Style::radiusMd,
+             .opacity = 0.0F}
+        )
+    ));
+    box->setParticipatesInLayout(false);
+    box->setHitTestVisible(false);
+    const float delay = kStaggerMs * static_cast<float>(ring);
+    const float total = kRingMs + delay;
+    // One timeline per ring, idle for its stagger, so every ring removes itself when its own run ends.
+    animations->animate(
+        0.0F, total, total, Easing::Linear,
+        [this, box, delay](float elapsed) {
+          const float t = std::clamp((elapsed - delay) / kRingMs, 0.0F, 1.0F);
+          const float eased = applyEasing(Easing::EaseOutCubic, t);
+          const float spread = kSpread * eased;
+          box->setPosition(-spread, -spread);
+          box->setSize(m_button->width() + 2 * spread, m_button->height() + 2 * spread);
+          box->setStyleRadius(Style::radiusMd + spread);
+          box->setOpacity(t <= 0.0F ? 0.0F : 0.9F * (1.0F - eased));
+          m_page.surface().requestRedraw();
+        },
+        [this, box] {
+          (void)m_button->removeChild(box);
+          m_page.surface().requestRedraw();
+        },
+        box
+    );
+  }
+}
+
 void OperationsController::onFrame() {
   if (!m_button || !std::exchange(m_dirty, false)) {
     return;
@@ -163,6 +220,21 @@ void OperationsController::onFrame() {
     m_button->setParticipatesInLayout(shown);
   }
   showButtonProgress(m_button->visible() ? luciole::runningProgress(activities) : std::nullopt);
+  // A job still running after a short while pulses the button once; quick jobs finish unnoticed, as they should.
+  std::uint64_t newest = 0;
+  for (const auto& item : activities) {
+    if (!item.finished) {
+      newest = std::max(newest, item.id);
+    }
+  }
+  if (newest > m_pulsedJob) {
+    m_pulsedJob = newest;
+    m_pulseDelay.start(std::chrono::milliseconds(700), [this] {
+      if (std::ranges::any_of(m_hub.activities(), [](const auto& item) { return !item.finished; })) {
+        pulseButton();
+      }
+    });
+  }
   if (m_view) {
     m_count = activities.size();
     m_clear->setEnabled(std::ranges::any_of(activities, [](const auto& item) { return item.finished; }));
@@ -227,7 +299,7 @@ void OperationsController::open() {
   );
   luciole::applyDialogStyle(*root);
   m_page.showPopup(
-      std::move(root), nullptr, popupAnchor(), std::min(484.0F, static_cast<float>(m_page.surface().width()) - 32.0F),
+      std::move(root), nullptr, popupAnchor(), popupWidth(static_cast<float>(m_page.surface().width())),
       popupHeight(activities.size()), true
   );
   if (!m_page.popupSurface()) {
@@ -372,8 +444,7 @@ void OperationsController::details(std::uint64_t id) {
 
 void OperationsController::layoutDialog() {
   if (m_view) {
-    const auto width =
-        static_cast<std::uint32_t>(std::min(484.0F, static_cast<float>(m_page.surface().width()) - 32.0F));
+    const auto width = static_cast<std::uint32_t>(popupWidth(static_cast<float>(m_page.surface().width())));
     const auto height = static_cast<std::uint32_t>(popupHeight(m_count));
     auto* popup = m_page.popupSurface();
     const bool resized = popup->width() != width || popup->height() != height;

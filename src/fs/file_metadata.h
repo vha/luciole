@@ -15,6 +15,13 @@ namespace luciole {
   bool contentTypeIsText(const std::string& contentType);
   // Reads the local item's own tag metadata. Call on a worker.
   std::string readFileTags(const std::string& path);
+  // Filename-only GIO content type guess, without reading contents.
+  // Both fields are empty when GIO cannot guess; genericIconName may be empty on its own.
+  struct ContentTypeGuess {
+    std::string mime;
+    std::string genericIconName;
+  };
+  ContentTypeGuess guessContentType(const std::string& name);
 
   // Provider-reported access facts, not promises that an operation will succeed.
   // nullopt is unknown; false is a reported negative, not a missing attribute.
@@ -22,6 +29,13 @@ namespace luciole {
     std::string filesystem;
     std::string file;
     bool operator==(const FileIdentity&) const = default;
+  };
+
+  // Native kernel device and inode pair for matching folder symlink and bind-mount aliases.
+  struct FolderIdentity {
+    std::uint64_t device = 0;
+    std::uint64_t inode = 0;
+    bool operator==(const FolderIdentity&) const = default;
   };
 
   // A provider's change time (ctime), with subsecond precision; detects edits that restore the modification time.
@@ -46,6 +60,7 @@ namespace luciole {
     std::optional<bool> rename;
     std::optional<bool> trash;
     std::optional<bool> remove;
+    bool operator==(const FileAccess&) const = default;
   };
 
   struct FilesystemInfo {
@@ -53,10 +68,12 @@ namespace luciole {
     std::optional<bool> remote;
     std::optional<std::string> type;
     std::optional<std::uint64_t> freeBytes = std::nullopt;
+    bool operator==(const FilesystemInfo&) const = default;
   };
 
   struct DirectoryMetadata {
     FileAccess access;
     FilesystemInfo filesystem;
+    bool operator==(const DirectoryMetadata&) const = default;
   };
 } // namespace luciole

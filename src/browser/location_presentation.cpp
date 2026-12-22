@@ -60,10 +60,6 @@ std::string luciole::locationTitle(const Location& location) {
 }
 
 std::string luciole::locationEditText(const Location& location) {
-  // Virtual discovery folders have no native path; asking GVfs can start discovery just to build a tooltip.
-  if (location.isNetworkDiscovery()) {
-    return location.uri();
-  }
   const auto path = location.nativePath();
   return path && g_utf8_validate(path->c_str(), static_cast<gssize>(path->size()), nullptr) ? *path : location.uri();
 }

@@ -4,7 +4,7 @@ luciole shares its conventions with [noctalia](https://github.com/noctalia-dev/n
 
 ## Documentation
 
-[docs/user/](docs/user/index.md) contains guides for using Luciole. [docs/design/](docs/design/README.md) documents subsystem ownership and implementation contracts. Update relevant user guides with behavior, configuration and shortcut changes; update design notes with architectural or contract changes in the same increment. Keep code references and index links accurate.
+[docs/user/](docs/user/index.md) contains guides for using Luciole. Update relevant user guides with behavior, configuration and shortcut changes in the same increment, and keep index links accurate. Module ownership is in [Module layering](#module-layering).
 
 [PACKAGING.md](PACKAGING.md) remains the dependency/install guide and must change with packaging requirements. Documentation is ordinary Markdown checked by `just lint-prose`. `tools/sync-docs.sh` publishes docs/user/ to [docs.noctalia.dev/luciole](https://docs.noctalia.dev/luciole/) through a sibling checkout of noctalia-docs; no documentation formatter is needed.
 
@@ -60,6 +60,8 @@ UI text matches noctalia-shell: menu items, actions, buttons, dialog titles, set
 
 Comments explain what the current code does and any non-obvious constraint a reader needs. Do not narrate history, rejected alternatives, or "why we don't do X"; git holds that. If a comment is longer than the code it describes, cut it down.
 
+A subtle constraint (an ordering, a lifetime check, a workaround, a bug that must not come back) is a short comment at the code that enforces it, naming the test that pins it. There is no design-notes directory.
+
 ### Translations
 
 User-visible text lives in `assets/translations/en.json` and is looked up with `i18n::tr` from `lib/i18n`. Luciole picks the language from `LC_ALL`, `LC_MESSAGES` or `LANG` once at startup and never switches it, so worker threads may call `i18n::tr` freely.
@@ -108,7 +110,7 @@ Write test checks with `TEST_CHECK` and `TEST_NEAR` from `tests/test_check.h`, n
 
 Tests are listed in the table in `tests/meson.build`: each links the module libraries it exercises and never lists `src/` files.
 
-CI runs the full tests and lint on Arch Linux. A separate Alpine edge job builds with the native musl toolchain, runs the folder-total and disk-usage suites, and checks `--help` and `--version` without Wayland. Its compiler cache has a separate Alpine/musl key. Keep its development packages aligned with [PACKAGING.md](PACKAGING.md); checkout/cache actions run on the Ubuntu host while Docker runs the Alpine build. This job does not run the graphical application or full tests on musl.
+CI runs the full tests and lint on Arch Linux. A separate job uses the latest stable Alpine release to build with the native musl toolchain, run the folder-total and disk-usage suites, and check `--help` and `--version` without Wayland. Its compiler cache has a separate Alpine/musl key. Keep its development packages aligned with [PACKAGING.md](PACKAGING.md). Checkout and cache actions run on the Ubuntu host while Docker runs the Alpine build. This job does not run the graphical application or full tests on musl.
 
 ## Releases and signing
 

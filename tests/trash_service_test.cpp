@@ -7,6 +7,7 @@
 #include "operations/trash_receipt.h"
 #include "operations/trash_service.h"
 #include "test_check.h"
+#include "timestamp_fixture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -219,6 +220,7 @@ namespace {
     pump.until([&] { return search.snapshot().status == luciole::DirectoryStatus::Ready; });
     TEST_CHECK(model.rows().empty());
     write(root / "first/match.txt", "permanent first");
+    test::backdate(root / "first/match.txt");
     write(root / "second/match.txt", "permanent second");
     const auto selected = [&] {
       search.start(location(root), "match", false);

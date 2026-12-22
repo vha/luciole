@@ -374,6 +374,10 @@ void SettingsDialog::addViewsPage() {
   addBool(
       P::SelectionGutters, i18n::tr("settings.selection-gutters.label"), i18n::tr("settings.selection-gutters.hint")
   );
+  addBool(
+      P::ThumbnailCheckerboard, i18n::tr("settings.thumbnail-checkerboard.label"),
+      i18n::tr("settings.thumbnail-checkerboard.hint")
+  );
   card(i18n::tr("settings.card.dates-times"));
   addChoice(
       P::DateFormat, i18n::tr("settings.date-format.label"),
@@ -710,6 +714,7 @@ void SettingsDialog::addToolbar() {
   card(i18n::tr("settings.card.toolbar"));
   addBool(P::ShowSidebarButton, i18n::tr("settings.sidebar-button.label"), i18n::tr("settings.sidebar-button.hint"));
   addBool(P::ShowParentButton, i18n::tr("settings.parent-button.label"), i18n::tr("settings.parent-button.hint"));
+  addBool(P::ShowSearchField, i18n::tr("settings.search-field.label"), i18n::tr("settings.search-field.hint"));
   addBool(
       P::ShowNewFolderButton, i18n::tr("settings.new-folder-button.label"), i18n::tr("settings.new-folder-button.hint")
   );

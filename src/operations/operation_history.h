@@ -4,6 +4,7 @@
 #include "fs/transfer_types.h"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <string>
 #include <sys/stat.h>
@@ -13,6 +14,9 @@ namespace luciole {
   class CopyReceipt;
   class MoveReceipt;
   class HistoryRevisions;
+  namespace transfer {
+    struct Tree;
+  }
 
   // Application Undo/Redo records operation metadata and owned-output proofs, never retained file bodies.
   // The worker receipts used to compose publication/recovery remain independent of this policy.
@@ -31,7 +35,11 @@ namespace luciole {
     );
     std::shared_ptr<Publication>
     prepareProvider(const Location& source, const Location& destination, const Location& staged);
-    void published(const std::shared_ptr<Publication>& publication, bool exchanged = false);
+    // Incrementally published folders must match the captured proof itself, not a separate listing.
+    using MatchesPublication = std::function<bool(transfer::Tree&)>;
+    void published(
+        const std::shared_ptr<Publication>& publication, bool exchanged = false, const MatchesPublication& matches = {}
+    );
     void beforeTransfer(const Location& source, const Location& destination);
     void sourceRemoved(const Location& source);
     void observed(const struct stat& value, bool removed);

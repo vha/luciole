@@ -38,18 +38,20 @@ namespace {
   }
 
   struct Run {
-    int status;
+    std::optional<int> status;
     std::string output;
-    bool wrongPassword() const {
-      return status == fatalStatus && output.contains("Wrong password");
+    bool needsPassword() const {
+      return !status || (status == fatalStatus && output.contains("Wrong password"));
     } // check-i18n:ignore-line
   };
   Run run(
-      Input& input, Work& work, std::string_view password, const std::vector<std::string>& arguments,
+      Input& input, Work& work, std::optional<std::string_view> password, const std::vector<std::string>& arguments,
       std::uint64_t outputLimit, std::uint64_t fileLimit
   ) {
-    if (const auto problem = archivePasswordProblem(password, ArchiveFormat::SevenZip)) {
-      throwFileError(FileErrorKind::InvalidArgument, *problem);
+    if (password) {
+      if (const auto problem = archivePasswordProblem(*password, ArchiveFormat::SevenZip)) {
+        throwFileError(FileErrorKind::InvalidArgument, *problem);
+      }
     }
     const auto executable = program();
     std::vector<const char*> argv{executable.c_str()};
@@ -59,6 +61,9 @@ namespace {
     argv.push_back(nullptr);
     const auto output = opened(::memfd_create("luciole-7z-output", MFD_CLOEXEC));
     const auto status = runArchiveProvider(input, work, password, argv, output.get(), outputLimit, fileLimit);
+    if (!status) {
+      return {std::nullopt, {}};
+    }
     std::string text(static_cast<std::size_t>(statFd(output.get()).st_size), '\0');
     std::size_t offset = 0;
     while (offset < text.size()) {
@@ -128,12 +133,22 @@ namespace {
     }
     return result;
   }
-  // `7z l -slt` prints "Key = Value" records separated by blank lines. 7-Zip replaces
-  // control characters in displayed names, so a record never spans a name's newline.
+  // `7z l -slt` prints "Key = Value" records separated by blank lines. Modern 7-Zip
+  // replaces control characters in displayed names; legacy p7zip may emit malformed records.
   std::vector<SevenZipMember> parse(std::string_view text, const Work& work) {
+    // p7zip writes the password prompt without a newline, directly before the first Path field.
+    // Strip only the known initial prompt, not any archive metadata or unexpected preamble.
+    while (text.starts_with('\n')) {
+      text.remove_prefix(1);
+    }
+    for (const auto prompt : kArchiveProviderPasswordPrompts) {
+      if (text.starts_with(prompt)) {
+        text.remove_prefix(prompt.size());
+        break;
+      }
+    }
     std::vector<SevenZipMember> result;
     std::map<std::string, std::string, std::less<>> fields;
-    bool started = false;
     const auto finish = [&] {
       if (fields.empty()) {
         return;
@@ -146,13 +161,6 @@ namespace {
     };
     for (const auto range : text | std::views::split('\n')) {
       const std::string_view line(range.begin(), range.end());
-      if (!started) {
-        // Skip the password prompt and blank lines before the first record.
-        started = line.starts_with("Path = "); // check-i18n:ignore-line
-        if (!started) {
-          continue;
-        }
-      }
       if (line.empty()) {
         finish();
         continue;
@@ -172,12 +180,12 @@ namespace {
     work.progress.passwordNeeded.store(true);
     throwFileError(FileErrorKind::Denied, message);
   }
-  std::vector<std::string_view> attempts(const Passwords& passwords) {
+  std::vector<std::optional<std::string_view>> attempts(const Passwords& passwords) {
     if (passwords.values.empty()) {
-      return {std::string_view{}};
+      return {std::nullopt};
     }
     // Newest password first.
-    std::vector<std::string_view> result(passwords.values.rbegin(), passwords.values.rend());
+    std::vector<std::optional<std::string_view>> result(passwords.values.rbegin(), passwords.values.rend());
     return result;
   }
 } // namespace
@@ -197,7 +205,7 @@ luciole::archive_work::sevenZipCatalog(Input& input, Work& work, const Passwords
   for (const auto password : attempts(passwords)) {
     work.check();
     const auto result = run(input, work, password, arguments, outputLimit, 0);
-    if (result.wrongPassword()) {
+    if (result.needsPassword()) {
       continue;
     }
     if (result.status != 0) {
@@ -215,13 +223,14 @@ void luciole::archive_work::extractSevenZip(
   if (passwords.values.empty() && encrypted) {
     requestPassword(work, i18n::tr("archive.sevenzip.members-unlock-failed"));
   }
-  // -spd: literal names, no wildcards. "--" keeps names such as "-p..." or "@list" literal.
-  std::vector<std::string> arguments{"x",     "-y",   "-t" + std::string(type), "-bso0",          "-bsp0",
-                                     "-bse1", "-spd", "-o" + directory,         "/proc/self/fd/3"};
-  if (!names.empty()) {
-    arguments.emplace_back("--");
-    arguments.insert(arguments.end(), names.begin(), names.end());
+  // Explicit include switches keep leading @ and - names literal on both CLI families.
+  // -spd also disables wildcard matching.
+  std::vector<std::string> arguments{"x",     "-y",   "-t" + std::string(type), "-bso0", "-bsp0",
+                                     "-bse1", "-spd", "-o" + directory};
+  for (const auto& name : names) {
+    arguments.push_back(std::string(kSevenZipLiteralInclude) + name);
   }
+  arguments.emplace_back("/proc/self/fd/3");
   for (const auto password : attempts(passwords)) {
     work.check();
     // A failed attempt may leave partial output; every attempt starts empty.
@@ -230,8 +239,12 @@ void luciole::archive_work::extractSevenZip(
     if (::mkdir(directory.c_str(), 0700) != 0) {
       systemError(i18n::tr("archive.sevenzip.output-prepare-failed"));
     }
-    const auto result = run(input, work, password, arguments, reportLimit, std::max<std::uint64_t>(largest, 1));
-    if (result.wrongPassword()) {
+    // Encrypted extraction already requires a supplied password. Preserve the ordinary input
+    // behavior for unencrypted selections; extraction suppresses the listing prompt.
+    const auto result =
+        run(input, work, password.value_or(std::string_view{}), arguments, reportLimit,
+            std::max<std::uint64_t>(largest, 1));
+    if (result.needsPassword()) {
       continue;
     }
     if (result.status != 0) {

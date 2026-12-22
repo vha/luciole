@@ -94,7 +94,8 @@ namespace {
 
   // Lock files live in the private, per-login runtime directory, so config folders (and dotfiles they link to) hold
   // only the target. The parent directory's device and inode name the lock, so every path to one file shares it.
-  // Without a runtime directory the lock sits beside the target.
+  // Without a runtime directory the lock sits beside the target. Never unlink a lock file: a later writer would lock a
+  // new inode and split coordination.
   std::expected<Descriptor, std::string> openLock(int parent, const std::string& name) {
     constexpr int kFlags = O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
     const char* runtime = std::getenv("XDG_RUNTIME_DIR");
@@ -300,6 +301,7 @@ luciole::updateTextFileAtomic(const std::filesystem::path& path, const AtomicTra
   if (!stillCurrent(parent->fd, name, *current)) {
     return {.error = "private file changed before replacement; reload and retry"};
   }
+  // A first creation must not replace a destination that appeared after the read.
   const int renamed = current->content
       ? ::renameat(parent->fd, temporary.name.c_str(), parent->fd, name.c_str())
       : luciole::renameNoReplace(parent->fd, temporary.name.c_str(), parent->fd, name.c_str());

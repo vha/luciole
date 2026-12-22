@@ -19,9 +19,13 @@ namespace {
   namespace fs = std::filesystem;
   class MetricsRenderer final : public Renderer {
   public:
+    int measurements = 0;
+    std::uint64_t generation = 0;
+    std::uint64_t textMetricsGeneration() const noexcept override { return generation; }
     TextMetrics measureText(
         std::string_view text, float size, const TextFont&, float width, int, TextAlign, TextEllipsize, bool
     ) override {
+      ++measurements;
       const float natural = static_cast<float>(text.size()) * size * 0.5F;
       return {
           .width = width > 0 ? std::min(width, natural) : natural, .bottom = size, .capHeight = size, .lineCount = 1
@@ -97,10 +101,16 @@ namespace {
     sync();
     TEST_CHECK(presenter.visible() && hasText(presenter, "<first>") && hasText(presenter, "<key>"));
     TEST_CHECK(presenter.width() <= 480 && presenter.height() <= 240);
+    presenter.clearDirty();
+    for (int i = 0; i < 43; ++i) {
+      sync();
+      TEST_CHECK(!presenter.paintDirty() && !presenter.layoutDirty());
+    }
     text = "second";
     wake();
     sync();
     TEST_CHECK(presenter.visible() && hasText(presenter, "second") && !hasText(presenter, "<first>"));
+    TEST_CHECK(presenter.paintDirty());
     empty = true;
     wake();
     sync();
@@ -179,6 +189,86 @@ namespace {
     TEST_CHECK(presenter.y() >= 8 && presenter.y() + presenter.height() < y);
     presenter.dismiss();
   }
+  void motionInvalidationChecks(const fs::path& root) {
+    MetricsRenderer renderer;
+    Node scene;
+    scene.setSize(600, 400);
+    int updates = 0;
+    auto overlay = std::make_unique<TooltipPresenter>([&] { ++updates; });
+    auto& presenter = *overlay;
+    scene.addChild(std::move(overlay));
+    scene.clearDirty();
+    for (int i = 0; i < 43; ++i) {
+      presenter.resume();
+      presenter.sync(renderer, scene, 80 + i % 10, 60, {600, 400});
+      TEST_CHECK(!scene.paintDirty() && !scene.layoutDirty());
+    }
+    TEST_CHECK(updates == 0);
+    const auto file = target(root / "literal <name> café.txt");
+    presenter.resume();
+    presenter.sync(renderer, scene, 80, 60, {600, 400}, file);
+    TEST_CHECK(!presenter.visible() && !scene.paintDirty() && !scene.layoutDirty());
+    // Pending motion updates the anchor without restarting the original dwell.
+    for (int i = 0; i < 43; ++i) {
+      presenter.sync(renderer, scene, 90, 70, {600, 400}, file);
+      TEST_CHECK(!presenter.visible() && !scene.paintDirty() && !scene.layoutDirty());
+    }
+    wait([&] {
+      TimerManager::instance().tick();
+      return updates > 0;
+    });
+    presenter.sync(renderer, scene, 90, 70, {600, 400}, file);
+    TEST_CHECK(presenter.visible() && scene.paintDirty());
+    TEST_NEAR(presenter.x(), 102.0F, 0.5F);
+    TEST_NEAR(presenter.y(), 86.0F, 0.5F);
+    // Drain metadata before checking settled motion over the same item.
+    drain();
+    presenter.sync(renderer, scene, 90, 70, {600, 400}, file);
+    scene.clearDirty();
+    for (int i = 0; i < 43; ++i) {
+      presenter.resume();
+      presenter.sync(renderer, scene, 90 + i % 10, 70, {600, 400}, file);
+      TEST_CHECK(presenter.visible() && !scene.paintDirty() && !scene.layoutDirty());
+      TEST_NEAR(presenter.x(), 102.0F, 0.5F);
+      TEST_NEAR(presenter.y(), 86.0F, 0.5F);
+    }
+    // A resized window and changed font metrics still remeasure and place the overlay.
+    presenter.sync(renderer, scene, 90, 70, {250, 200}, file);
+    TEST_CHECK(scene.paintDirty());
+    TEST_CHECK(presenter.x() >= 8 && presenter.x() + presenter.width() <= 242);
+    scene.clearDirty();
+    const int measured = renderer.measurements;
+    ++renderer.generation;
+    presenter.sync(renderer, scene, 90, 70, {250, 200}, file);
+    TEST_CHECK(renderer.measurements > measured);
+    scene.clearDirty();
+    const float previousHeight = presenter.height();
+    presenter.setPadding(20, 20);
+    presenter.sync(renderer, scene, 90, 70, {250, 200}, file);
+    TEST_CHECK(presenter.height() > previousHeight && scene.paintDirty());
+    scene.clearDirty();
+    presenter.dismiss();
+    TEST_CHECK(!presenter.visible() && scene.paintDirty());
+    scene.clearDirty();
+    presenter.dismiss();
+    TEST_CHECK(!scene.paintDirty() && !scene.layoutDirty());
+    presenter.resume();
+    presenter.sync(renderer, scene, 100, 70, {600, 400}, file);
+    TEST_CHECK(!presenter.visible() && !scene.paintDirty() && !scene.layoutDirty());
+    const int before = updates;
+    wait([&] {
+      TimerManager::instance().tick();
+      presenter.sync(renderer, scene, 100, 70, {600, 400}, file);
+      return presenter.visible();
+    });
+    TEST_CHECK(updates > before && scene.paintDirty());
+    TEST_NEAR(presenter.x(), 112.0F, 0.5F);
+    scene.clearDirty();
+    auto other = file;
+    other.context = "another pane";
+    presenter.sync(renderer, scene, 100, 70, {600, 400}, other);
+    TEST_CHECK(!presenter.visible() && scene.paintDirty());
+  }
   void checks(const fs::path& root) {
     const auto a = root / "literal <name> café.txt", b = root / "another.txt";
     std::ofstream(a) << "abc";
@@ -195,6 +285,13 @@ namespace {
     data.refresh();
     wait([&] { return replies == 2; });
     TEST_CHECK(value(data, "Size") == "6 bytes");
+    // Multi-megabyte files read as megabytes, not a raw byte count.
+    const auto big = root / "big.bin";
+    std::ofstream(big).close();
+    std::filesystem::resize_file(big, 1234567);
+    data.show(target(big));
+    wait([&] { return replies == 3; });
+    TEST_CHECK(value(data, "Size") == "1.2\xC2\xA0MiB");
     auto other = target(b);
     TEST_CHECK(!luciole::sameTooltipFile(first, other));
     auto recycled = first;
@@ -207,7 +304,7 @@ namespace {
     twelveHour.timeFormat = luciole::TimeFormat::Hour12;
     TEST_CHECK(!luciole::sameTooltipFile(first, twelveHour));
     data.show(twelveHour);
-    wait([&] { return replies == 3; });
+    wait([&] { return replies == 4; });
     const auto modified12h = value(data, "Modified");
     TEST_CHECK(modified12h.ends_with(" AM") || modified12h.ends_with(" PM"));
     data.show(first);
@@ -259,6 +356,7 @@ int main() {
   checks(directory.get());
   presenterChecks();
   cursorChecks(directory.get());
+  motionInvalidationChecks(directory.get());
   fs::remove_all(directory.get());
   std::println("file tooltip checks passed");
 }

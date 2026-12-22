@@ -33,7 +33,8 @@ namespace luciole {
 
     std::optional<Conflict> pending() const {
       const std::scoped_lock lock(m_mutex);
-      return m_conflict;
+      // The worker may still be waking up after resolve() accepted an answer.
+      return m_choice ? std::nullopt : m_conflict;
     }
 
     // Main: answer the pending conflict with this id if accept(conflict) allows it.

@@ -11,7 +11,10 @@
 #include <archive_entry.h>
 #include <array>
 #include <cerrno>
+#include <cstring>
+#include <endian.h>
 #include <fcntl.h>
+#include <lzma.h>
 #include <map>
 #include <set>
 #include <unistd.h>
@@ -20,6 +23,24 @@ namespace {
   using namespace luciole;
   using namespace luciole::archive_work;
   namespace fs = std::filesystem;
+
+  // Older libarchive readers accept a bad 7z start-header CRC. Check the first block
+  // before libarchive can use the next header's offset, size and checksum.
+  void validateSevenZipStart(std::string_view block) {
+    if (!block.starts_with("7z\xBC\xAF\x27\x1C")) {
+      return;
+    }
+    if (block.size() >= 32) {
+      std::uint32_t stored = 0;
+      std::memcpy(&stored, block.data() + 8, sizeof(stored));
+      const auto* start = reinterpret_cast<const std::uint8_t*>(block.data() + 12);
+      if (lzma_crc32(start, 20, 0) == le32toh(stored)) {
+        return;
+      }
+    }
+    throwFileError(FileErrorKind::InvalidArgument, i18n::tr("archive.sevenzip.header-invalid"));
+  }
+
   struct Reader {
     Work& work;
     const Passwords* keys;
@@ -30,6 +51,7 @@ namespace {
     std::optional<std::string> single = compressedFileName(Location::fromPath(filename));
     std::unique_ptr<struct archive, decltype(&archive_read_free)> value{archive_read_new(), &archive_read_free};
     std::array<char, 65536> buffer{};
+    bool checkSevenZipStart = false;
     std::optional<std::vector<SevenZipMember>> sevenzip;
     std::string sevenzipType = "7z";
     std::size_t memberPosition = 0;
@@ -76,6 +98,7 @@ namespace {
         if (!input.split()) {
           requireArchive(archive_read_support_format_tar(value.get()), value.get(), work);
           requireArchive(archive_read_support_format_7zip(value.get()), value.get(), work);
+          checkSevenZipStart = true;
         }
       }
       requireArchive(archive_read_support_filter_none(value.get()), value.get(), work);
@@ -137,6 +160,10 @@ namespace {
                 try {
                   reader.work.check();
                   const auto count = reader.xz ? reader.xz->read(reader.buffer) : reader.input.read(reader.buffer);
+                  if (reader.checkSevenZipStart) {
+                    validateSevenZipStart({reader.buffer.data(), count});
+                    reader.checkSevenZipStart = false;
+                  }
                   *block = reader.buffer.data();
                   return count;
                 } catch (...) {
@@ -147,7 +174,7 @@ namespace {
               },
               nullptr, nullptr
           ),
-          value.get(), work
+          value.get(), work, true
       );
       if (rar == RarInput::Rar4Encrypted || rar == RarInput::Rar5Encrypted) {
         // Libarchive cannot read encrypted RAR headers; the listing needs the password.
@@ -207,7 +234,7 @@ namespace {
         }
         return false;
       }
-      requireArchive(status, value.get(), work);
+      requireArchive(status, value.get(), work, true);
       if (single) {
         if (!xz && archive_filter_code(value.get(), 0) == ARCHIVE_FILTER_NONE) {
           throwFileError(FileErrorKind::InvalidArgument, i18n::tr("archive.reader.not-compressed"));
@@ -223,7 +250,7 @@ namespace {
     }
     void skip() {
       if (!sevenzip) {
-        requireArchive(archive_read_data_skip(value.get()), value.get(), work);
+        requireArchive(archive_read_data_skip(value.get()), value.get(), work, true);
       }
     }
   };
@@ -255,7 +282,7 @@ namespace {
       if (status == ARCHIVE_EOF) {
         break;
       }
-      requireArchive(status, raw.value.get(), work);
+      requireArchive(status, raw.value.get(), work, true);
       if (offset < 0 || static_cast<std::uint64_t>(offset) != total || size > budget - total) {
         throwFileError(FileErrorKind::Unsupported, i18n::tr("archive.reader.container-limit"));
       }
@@ -466,7 +493,7 @@ namespace {
       if (status == ARCHIVE_EOF) {
         break;
       }
-      requireArchive(status, reader.value.get(), reader.work);
+      requireArchive(status, reader.value.get(), reader.work, true);
       if (offset < 0
           || static_cast<std::uint64_t>(offset) < end
           || size > static_cast<std::uint64_t>(INT64_MAX) - static_cast<std::uint64_t>(offset)
@@ -531,7 +558,7 @@ namespace {
       total += *entry.size;
       largest = std::max(largest, *entry.size);
       encrypted = encrypted || entry.encrypted;
-      nameBytes += path.size() + 1;
+      nameBytes += kSevenZipLiteralInclude.size() + path.size() + 1;
       names.push_back(path);
     }
     // Huge selections would exceed argv limits, so the provider temporarily extracts the whole archive.
@@ -679,6 +706,8 @@ luciole::archive_work::Prepared luciole::archive_work::extract(
   const bool open = mode == ExtractMode::Open;
   const auto [destinationParent, destinationName] =
       mode == ExtractMode::Publish ? destinationParts(destination) : std::pair<std::string, std::string>{"", "member"};
+  // Published payloads stage beside the output folder, outside anything conflict handling may replace, so a small
+  // temporary filesystem does not limit extraction.
   Stage stage(destinationParent);
   const auto containerPath = fs::path(stage.path) / "payload";
   if (::mkdir(containerPath.c_str(), 0700) != 0) {

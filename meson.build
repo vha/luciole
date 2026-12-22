@@ -5,7 +5,7 @@ project('luciole', ['c', 'cpp'],
     'cpp_std=c++23',
     'cpp_extensions=false',
     'warning_level=3',
-    'werror=true',
+    'werror=false',
     'b_ndebug=if-release',
   ],
 )

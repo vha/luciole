@@ -42,6 +42,8 @@ private:
   void closed();
   void showButtonProgress(std::optional<float> progress);
   void showButtonSpinner(bool spinning);
+  // Two rings expand from the toolbar button so a job that keeps running draws the eye to it.
+  void pulseButton();
   float popupHeight(std::size_t count) const;
   // The toolbar button, or the main menu button while the toolbar button is hidden.
   LayoutRect popupAnchor() const;
@@ -55,6 +57,9 @@ private:
   Label* m_reportLabel = nullptr;
   Label* m_infoLabel = nullptr;
   Timer m_progress;
+  Timer m_pulseDelay;
+  // The newest job the button has pulsed for, or is waiting to pulse for.
+  std::uint64_t m_pulsedJob = 0;
   ProgressBar* m_buttonProgress = nullptr;
   // The toolbar button's tooltip text, read by its refreshing tooltip provider.
   std::string m_tooltip;

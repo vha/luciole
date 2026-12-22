@@ -282,6 +282,7 @@ bool luciole::RestoreService::startSelection(
       return false;
     }
   }
+  // Busy is published before the worker starts, so a fast worker cannot bypass completion observers.
   m_state->active = true;
   m_state->destination = destination;
   m_state->total = selection.size();

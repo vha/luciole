@@ -172,6 +172,7 @@ struct luciole::ViewPreferenceWriter::State : std::enable_shared_from_this<State
           if (!outcome.error.empty()) {
             owner->pendingError = outcome.error;
           }
+          // Publish only once pending edits and reloads drain; an invalid reload keeps the last valid snapshot.
           if (!owner->pending.empty() || owner->reloadPending) {
             owner->pump();
             return;

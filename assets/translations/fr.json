@@ -82,11 +82,11 @@
       "copy-location": "Copier l'emplacement",
       "copy-other-pane": "Copier vers l'autre panneau",
       "empty-trash": "Vider la corbeille…",
-      "hide-network": "Masquer le réseau",
-      "hide-recent": "Masquer les éléments récents",
+      "hide-network": "Masquer Réseau",
+      "hide-recent": "Masquer Récents",
       "move-down": "Déplacer vers le bas",
       "move-left": "Déplacer vers la gauche",
-      "move-other-pane": "Déplacer vers l'autre volet",
+      "move-other-pane": "Déplacer vers l'autre panneau",
       "move-right": "Déplacer vers la droite",
       "move-up": "Remonter",
       "new-folder-button": "Bouton Nouveau dossier",
@@ -156,15 +156,15 @@
       "already-pinned": "Ces dossiers sont déjà épinglés.",
       "current-folder": "Épingler ce dossier à la barre latérale",
       "label": "Épingler à la barre latérale",
-      "not-pinnable": "Impossible épingler cet emplacement.",
+      "not-pinnable": "Impossible d'épingler cet emplacement.",
       "not-pinnable-items": "Seuls les dossiers hors de la corbeille peuvent être épinglés.",
       "not-pinned": "Ces dossiers ne sont pas épinglés.",
       "reload": "Recharger les éléments épinglés",
       "reload-required": "Rechargez les éléments épinglés valides avant de les modifier, ou attendez la fin de l'enregistrement.",
-      "remove": "Détacher",
-      "remove-current": "Détacher ce dossier",
+      "remove": "Désépingler",
+      "remove-current": "Désépingler ce dossier",
       "saving": "Enregistrement des éléments épinglés en cours.",
-      "state-changed": "L'État de l'épingle a changé."
+      "state-changed": "L'état du raccourci a changé."
     },
     "preview": {
       "label": "Aperçu",
@@ -175,7 +175,7 @@
       "already-empty": "Les éléments récents sont déjà vides.",
       "clear": "Effacer les éléments récents…",
       "files-only": "Les éléments récents ne listent que des fichiers. Affichez-en un dans son dossier pour le modifier.",
-      "needs-open": "Ouvrir les récents en premier.",
+      "needs-open": "Ouvrir Récents en premier.",
       "needs-selection": "Sélectionner les éléments récents.",
       "not-file": "Cet élément récent ne correspond plus à aucun fichier.",
       "remove": "Retirer des éléments récents",
@@ -225,7 +225,7 @@
       "ascending": "Croissant",
       "descending": "Décroissant",
       "folders-first": "Dossiers d'abord",
-      "hidden-last": "Dernier masqué",
+      "hidden-last": "Masqués en dernier",
       "label": "Trier…"
     },
     "terminal": {
@@ -240,7 +240,7 @@
       "empty": "Vider la corbeille…",
       "loading": "Patientez pendant le chargement de la corbeille.",
       "move": "Mettre à la corbeille",
-      "needs-deletable": "Sélectionnez des éléments natifs supprimables en dehors de la Corbeille.",
+      "needs-deletable": "Sélectionnez des éléments natifs supprimables en dehors de la corbeille.",
       "needs-trashed": "Sélectionnez d'abord les éléments directement dans la corbeille.",
       "origin-unavailable": "L'emplacement d'origine est indisponible.",
       "origin-unavailable-some": "L'emplacement d'origine est indisponible pour un ou plusieurs éléments sélectionnés.",
@@ -253,8 +253,8 @@
     },
     "view": {
       "already-default": "Ce dossier utilise déjà la vue par défaut.",
-      "columns": "Colonnes en cascade",
-      "grid": "Grille",
+      "columns": "Vue colonnes",
+      "grid": "Vue grille",
       "list": "Vue liste",
       "per-folder-off": "Les vues par dossier sont désactivées dans les paramètres.",
       "show-hidden": "Afficher les fichiers cachés",
@@ -603,7 +603,7 @@
     "saving": "Enregistrement…",
     "settings": "Paramètres",
     "size": "Taille",
-    "skipped": "Ignor&eacute;s",
+    "skipped": "Ignorés",
     "type": "Type",
     "undo": "Annuler",
     "unknown": "Inconnu",
@@ -623,7 +623,7 @@
       "no-writable-folder": "Ouvrez un dossier accessible en écriture pour créer un fichier ou un dossier.",
       "not-linkable": "Impossible de créer un lien vers cet élément pour l'instant.",
       "redo-failed": "Impossible de rétablir la création : {error}",
-      "source-no-parent": "La source ne contient aucun dossier.",
+      "source-no-parent": "La source n'est associée à aucun dossier.",
       "source-unavailable": "La source est indisponible. Ferme cette boîte de dialogue et réessaie.",
       "undo-failed": "Impossible d'annuler la création : {error}"
     },
@@ -712,8 +712,8 @@
     "chart": {
       "other": "{count} autre élément",
       "other-plural": "{count} autres éléments",
-      "sunburst": "Sunburst",
-      "treemap": "Carte de densité",
+      "sunburst": "Diagramme en anneaux",
+      "treemap": "Carte proportionnelle",
       "unreadable": "illisible"
     },
     "error": {
@@ -812,19 +812,19 @@
   "jobs": {
     "count": {
       "cancelled": "{count} annulé",
-      "cancelled-plural": "{count} annulé",
-      "completed": "{count} terminés",
-      "completed-in": "{count} terminés en {duration}",
+      "cancelled-plural": "{count} annulés",
+      "completed": "{count} terminé",
+      "completed-in": "{count} terminé en {duration}",
       "completed-in-plural": "{count} terminés en {duration}",
       "completed-plural": "{count} terminés",
-      "failed": "{count} échec",
-      "failed-plural": "{count} échec",
-      "files-estimate": "{count} fichiers ou plus",
+      "failed": "{count} a échoué",
+      "failed-plural": "{count} ont échoués",
+      "files-estimate": "{count} fichier ou plus",
       "files-estimate-plural": "{count} fichiers ou plus",
       "items": "{count} éléments",
       "items-plural": "{count} éléments",
       "skipped": "{count} ignoré",
-      "skipped-plural": "{count} ignoré"
+      "skipped-plural": "{count} ignorés"
     },
     "detail": {
       "current": "Actuel",
@@ -843,10 +843,10 @@
     },
     "duration": {
       "days-hours": "{days}j {hours}h",
-      "hours-minutes": "{hours} h {minutes} min",
+      "hours-minutes": "{hours}h {minutes}min",
       "minutes-seconds": "{minutes}m {seconds}s",
       "seconds": "{seconds}s",
-      "under-second": "< 1 s"
+      "under-second": "< 1s"
     },
     "history": {
       "aliases-changed": "Le fichier ou ses liens physiques ont changé. L'historique n'est plus valide.",
@@ -905,7 +905,7 @@
       "empty-trash": "Vider la corbeille",
       "extract": "Extraire les archives",
       "move": "Déplacer les fichiers",
-      "move-out-trash": "Restaurer",
+      "move-out-trash": "Déplacer hors de la corbeille",
       "move-to-trash": "Mettre à la corbeille",
       "permissions": "Modifier les permissions",
       "rename": "Renommer l'élément",

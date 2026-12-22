@@ -328,7 +328,9 @@ namespace {
     struct stat templateInfo{};
     TEST_CHECK(::stat(templatePath.c_str(), &templateInfo) == 0);
     TEST_CHECK(create.prepareTemplate(
-        root, {Location::fromPath(templatePath.native()), "template.txt", "Template", templateRevision(templateInfo)}
+        root,
+        {Location::fromPath(templatePath.native()), "template.txt", "Template", templateRevision(templateInfo), false,
+         "", ""}
     ));
     pump.until([&] { return !create.busy(); });
     TEST_CHECK(create.canCreate() && create.create("document.txt"));

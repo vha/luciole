@@ -9,6 +9,7 @@
 #include "operations/archive_work.h"
 #include "operations/archive_xz_input.h"
 #include "test_check.h"
+#include "timestamp_fixture.h"
 
 #include <algorithm>
 #include <archive.h>
@@ -27,9 +28,11 @@
 #include <map>
 #include <print>
 #include <ranges>
+#include <source_location>
 #include <stdexcept>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <thread>
 #include <unistd.h>
 
@@ -125,7 +128,9 @@ namespace {
   void wait(luciole::ArchiveService& service, Pump& pump) {
     pump.until([&] { return !service.busy(); });
   }
-  luciole::ArchivePasswordRequest passwordRequest(luciole::ArchiveService& service, Pump& pump);
+  luciole::ArchivePasswordRequest passwordRequest(
+      luciole::ArchiveService& service, Pump& pump, std::source_location caller = std::source_location::current()
+  );
   std::string fixtureBytes(const auto& fixture);
   void testMeasuredTotals(const Fixture& fixture, Pump& pump) {
     const auto src = fixture.root / "measured-src";
@@ -742,7 +747,7 @@ namespace {
         && read(root / "deep (1)/a.txt") == "batch image bytes"
         && read(root / "deep (2)/b.txt") == "batch plain bytes"
     );
-    // An existing folder stays a merge decision for the user rather than a silent rename.
+    // An existing folder still gives the user a chance to cancel.
     const auto merge = root / "merge.tar";
     tar(merge, {{"deep.txt", "merge candidate", ""}});
     fs::create_directory(root / "merge");
@@ -751,6 +756,52 @@ namespace {
     TEST_CHECK(service.conflict() && service.resolve(service.conflict()->id, luciole::TransferConflictChoice::Cancel));
     wait(service, pump);
     TEST_CHECK(fs::is_empty(root / "merge") && !fs::exists(root / "merge (1)"));
+  }
+  void testArchiveFolderConflicts(const Fixture& fixture, Pump& pump) {
+    using enum luciole::TransferConflictChoice;
+    const auto home = fixture.root / "home";
+    fs::create_directories(home / "Downloads");
+    const auto archive = home / "Downloads/sample.zip";
+    makeArchive(archive, {{"project/new.txt", "incoming", ""}}, ARCHIVE_FORMAT_ZIP);
+    const auto original = read(archive);
+    write(home / ".keep", "unrelated");
+
+    luciole::ArchiveService service;
+    TEST_CHECK(service.extract(location(archive), location(home)));
+    pump.until([&] { return service.conflict() || !service.busy(); });
+    const auto conflict = service.conflict();
+    TEST_CHECK(conflict && conflict->destination == location(home));
+    TEST_CHECK(!service.resolve(conflict->id, Replace));
+    TEST_CHECK(!service.resolve(conflict->id, Merge));
+    TEST_CHECK(service.resolve(conflict->id, KeepBoth));
+    wait(service, pump);
+    TEST_CHECK(!service.error() && read(fixture.root / "home (1)/project/new.txt") == "incoming");
+    TEST_CHECK(read(archive) == original && read(home / ".keep") == "unrelated" && !fs::exists(home / "project"));
+
+    // A file can claim the planned name while the archive is being read.
+    const auto held = home / "held";
+    write(held, "keep file");
+    TEST_CHECK(service.extract(
+        location(archive), location(held), {"project/new.txt"}, nullptr, {}, luciole::DestinationNaming::AsPlanned
+    ));
+    pump.until([&] { return service.conflict() || !service.busy(); });
+    const auto late = service.conflict();
+    TEST_CHECK(late && !service.resolve(late->id, Replace));
+    TEST_CHECK(service.resolve(late->id, KeepBoth));
+    wait(service, pump);
+    TEST_CHECK(!service.error() && read(held) == "keep file" && read(home / "held (1)/project/new.txt") == "incoming");
+
+    // Compression can replace another archive file, but never a directory with the same name.
+    const auto folder = home / "backup.zip";
+    fs::create_directory(folder);
+    write(folder / "keep", "original");
+    TEST_CHECK(service.compress({location(archive)}, location(folder), luciole::ArchiveFormat::Zip));
+    pump.until([&] { return service.conflict() || !service.busy(); });
+    const auto compression = service.conflict();
+    TEST_CHECK(compression && !service.resolve(compression->id, Replace));
+    TEST_CHECK(service.resolve(compression->id, Skip));
+    wait(service, pump);
+    TEST_CHECK(read(folder / "keep") == "original");
   }
   void testConflicts(const Fixture& fixture, Pump& pump) {
     const auto source = fixture.root / "conflict.txt", archive = fixture.root / "conflict.zip";
@@ -1017,6 +1068,22 @@ namespace {
     TEST_CHECK(service.extract(location(truncated), location(dest)));
     wait(service, pump);
     TEST_CHECK(service.error() && !fs::exists(dest));
+    // libarchive reports some truncated ZIP headers without a message; those read as damaged, not a backend failure.
+    const auto zip = fixture.root / "truncated-source.zip";
+    makeArchive(zip, {{"d/", {}, {}, AE_IFDIR}, {"d/file", std::string(512, 'x'), {}}}, ARCHIVE_FORMAT_ZIP);
+    const auto bytes = read(zip);
+    const auto cut = fixture.root / "truncated.zip";
+    bool damaged = false;
+    for (std::size_t size = 1; size < bytes.size(); ++size) {
+      write(cut, bytes.substr(0, size));
+      TEST_CHECK(service.inspect(location(cut)));
+      wait(service, pump);
+      if (service.error()) {
+        TEST_CHECK(service.error()->message != i18n::tr("archive.error.backend-failed"));
+        damaged = damaged || service.error()->message == i18n::tr("archive.error.damaged");
+      }
+    }
+    TEST_CHECK(damaged);
   }
   void testLinksAndSelection(const Fixture& fixture, Pump& pump) {
     const auto source = fixture.root / "links.tar";
@@ -1129,9 +1196,18 @@ namespace {
     TEST_CHECK(archive_write_data(writer.get(), "secret", 6) == 6);
     TEST_CHECK(archive_write_close(writer.get()) == ARCHIVE_OK);
   }
-  luciole::ArchivePasswordRequest passwordRequest(luciole::ArchiveService& service, Pump& pump) {
+  luciole::ArchivePasswordRequest
+  passwordRequest(luciole::ArchiveService& service, Pump& pump, std::source_location caller) {
     pump.until([&] { return service.passwordRequest().has_value() || !service.busy(); });
-    TEST_CHECK(service.busy() && service.phase() == luciole::ArchivePhase::WaitingPassword && !service.error());
+    const auto waiting =
+        service.busy() && service.phase() == luciole::ArchivePhase::WaitingPassword && !service.error();
+    if (!waiting) {
+      std::println(
+          stderr, "Password request from {}:{}: busy={} phase={} error={}", caller.function_name(), caller.line(),
+          service.busy(), static_cast<int>(service.phase()), service.error() ? service.error()->message : "none"
+      );
+    }
+    TEST_CHECK(waiting);
     TEST_CHECK(service.passwordRequest());
     return *service.passwordRequest();
   }
@@ -1556,10 +1632,10 @@ namespace {
     TEST_CHECK(service.error() && !fs::exists(fixture.root / "split-cancelled"));
     TEST_CHECK(service.extract(location(parts.front()), location(fixture.root / "split-replaced")));
     const auto replacement = passwordRequest(service, pump);
-    const auto original = read(parts[1]);
-    // Same bytes and pathname, a different inode: all volumes participate in the retry stamp.
-    fs::remove(parts[1]);
-    write(parts[1], original);
+    // Keep the original allocated until its replacement has a distinct inode.
+    const auto replacementPart = fixture.root / "replacement-part";
+    write(replacementPart, read(parts[1]));
+    fs::rename(replacementPart, parts[1]);
     TEST_CHECK(service.providePassword(replacement.id, "test password"));
     wait(service, pump);
     TEST_CHECK(service.error() && service.error()->kind == luciole::FileErrorKind::Changed);
@@ -1636,6 +1712,7 @@ namespace {
       TEST_CHECK(!service.error() && service.catalog());
       const auto known = service.catalog();
       write(renamed, original);
+      test::backdate(renamed);
       const auto destination = fixture.root / ("stale" + std::string(item.shortSuffix));
       TEST_CHECK(service.extract(location(renamed), location(destination), {}, known));
       wait(service, pump);
@@ -1844,6 +1921,7 @@ namespace {
       TEST_CHECK(!service.error() && opened && digest(read(*opened->location.nativePath())) == reference.sha256);
       TEST_CHECK((fs::status(*opened->location.nativePath()).permissions() & fs::perms::owner_exec) == fs::perms::none);
       write(source, bytes);
+      test::backdate(source);
       const auto stale = fixture.root / ("rar-stale-" + std::string(reference.name));
       TEST_CHECK(service.extract(location(source), location(stale), {}, known));
       wait(service, pump);
@@ -2070,22 +2148,10 @@ namespace {
       wait(service, pump);
       TEST_CHECK(!service.error() && !service.passwordRequest() && fs::file_size(emptyOutput / "empty") == 0);
     }
-    // 7-Zip lists control characters as "_", so such a name cannot be addressed; it fails closed.
-    const auto unlisted = fixture.root / (encryptedHeader ? "literal-header-unlisted" : "literal-unlisted");
-    TEST_CHECK(
-        service.catalog()->entries.end()
-        != std::ranges::find(service.catalog()->entries, "line_break", &luciole::ArchiveEntry::path)
-    );
-    TEST_CHECK(service.extract(location(source), location(unlisted), {"line_break"}));
-    auto request = passwordRequest(service, pump);
-    TEST_CHECK(service.providePassword(request.id, " café secret "));
-    wait(service, pump);
-    TEST_CHECK(service.error() && service.error()->kind == luciole::FileErrorKind::InvalidArgument);
-    TEST_CHECK(!fs::exists(unlisted));
     TEST_CHECK(service.extract(
         location(source), location(output), {"same.txt", "nested", "@list", "wild*card", "-poption", "café", "empty"}
     ));
-    request = passwordRequest(service, pump);
+    const auto request = passwordRequest(service, pump);
     TEST_CHECK(service.providePassword(request.id, " café secret "));
     wait(service, pump);
     if (service.error()) {
@@ -2101,6 +2167,55 @@ namespace {
               {"empty", ""}}
          }) {
       TEST_CHECK(fs::is_regular_file(output / name) && read(output / name) == contents);
+    }
+    TEST_CHECK(fs::is_empty(fixture.root / "tmp"));
+  }
+  void testSevenZipControlNames(const Fixture& fixture, Pump& pump, bool encryptedHeader) {
+    const std::string stem = encryptedHeader ? "control-header" : "control-data";
+    const auto source = fixture.root / (stem + ".7z"), output = fixture.root / (stem + "-output");
+    write(
+        source, fixtureBytes(encryptedHeader ? sevenzip_fixtures::controlNameHeader : sevenzip_fixtures::controlName)
+    );
+    luciole::ArchiveService service;
+    TEST_CHECK(service.inspect(location(source)));
+    if (encryptedHeader) {
+      const auto request = passwordRequest(service, pump);
+      TEST_CHECK(service.providePassword(request.id, " café secret "));
+    }
+    wait(service, pump);
+    if (service.error()) {
+      // Legacy p7zip emits the newline literally, making the technical listing unrepresentable.
+      const auto invalidListing = [&] {
+        return service.error()
+            && service.error()->kind == luciole::FileErrorKind::InvalidArgument
+            && service.error()->message == "The 7-Zip command returned an invalid listing."
+            && !service.passwordRequest();
+      };
+      TEST_CHECK(invalidListing() && !service.catalog());
+      TEST_CHECK(service.extract(location(source), location(output)));
+      if (encryptedHeader) {
+        const auto request = passwordRequest(service, pump);
+        TEST_CHECK(service.providePassword(request.id, " café secret "));
+      }
+      wait(service, pump);
+      TEST_CHECK(invalidListing() && !fs::exists(output));
+    } else {
+      // Modern 7-Zip replaces control characters with "_"; the displayed name is not addressable.
+      const auto known = service.catalog();
+      TEST_CHECK(known && known->encrypted);
+      TEST_CHECK(known->entries.end() != std::ranges::find(known->entries, "line_break", &luciole::ArchiveEntry::path));
+      TEST_CHECK(service.extract(location(source), location(output), {"line_break"}));
+      const auto request = passwordRequest(service, pump);
+      TEST_CHECK(service.providePassword(request.id, " café secret "));
+      wait(service, pump);
+      TEST_CHECK(service.error() && service.error()->kind == luciole::FileErrorKind::InvalidArgument);
+      TEST_CHECK(!fs::exists(output));
+      // Other literal members in the same archive remain available when the listing is representable.
+      TEST_CHECK(service.extract(location(source), location(output), {"same.txt"}, known));
+      const auto selected = passwordRequest(service, pump);
+      TEST_CHECK(service.providePassword(selected.id, " café secret "));
+      wait(service, pump);
+      TEST_CHECK(!service.error() && read(output / "same.txt") == "root payload");
     }
     TEST_CHECK(fs::is_empty(fixture.root / "tmp"));
   }
@@ -2315,6 +2430,210 @@ namespace {
     TEST_CHECK(!service.passwordRequest() && !service.catalog() && fs::is_empty(fixture.root / "tmp"));
     return 0;
   }
+  void testSevenZipListingPrompts(const fs::path& source) {
+    TEST_CHECK(::setenv("NF_SEVENZIP_TEST_MODE", "listing-output", 1) == 0);
+    const auto list = [&](const std::string& listing, luciole::ArchiveLimits limits = {}) {
+      TEST_CHECK(::setenv("NF_SEVENZIP_TEST_LISTING", listing.c_str(), 1) == 0);
+      luciole::archive_work::Progress progress;
+      auto work = luciole::archive_work::workFor(limits, {}, progress);
+      luciole::archive_work::Input input(location(source), work);
+      luciole::archive_work::Passwords passwords;
+      passwords.values.emplace_back("fixture-pass");
+      return luciole::archive_work::sevenZipCatalog(input, work, passwords, "7z");
+    };
+    const std::string first = "Path = first = file \nSize = 19\nAttributes = A_ -rwxr-x--x\nEncrypted = +\n\n";
+    const std::string second = "Path = second.txt\nSize = 20\nAttributes = A_ -rw-r--r--\nEncrypted = +\n\n";
+    for (const auto* prefix :
+         {"\nEnter password (will not be echoed):", "\nEnter password (will not be echoed):\n",
+          "\nEnter password:", "\nEnter password:\n", "\n", ""}) {
+      for (const bool multiple : {false, true}) {
+        const auto members = list(prefix + first + (multiple ? second : ""));
+        TEST_CHECK(members.size() == (multiple ? 2U : 1U));
+        TEST_CHECK(members[0].path == "first = file " && members[0].size == 19 && members[0].mode == 0751);
+        TEST_CHECK(members[0].encrypted && !members[0].directory);
+        if (multiple) {
+          TEST_CHECK(members[1].path == "second.txt" && members[1].size == 20 && members[1].encrypted);
+        }
+      }
+      TEST_CHECK(list(prefix).empty());
+    }
+    for (const auto& malformed :
+         {"unexpected preamble\n" + first, "Size = 19\n\n" + second,
+          "\nEnter password (will not be echoed):Size = 19\n\n" + second,
+          "\nEnter password:\nEnter password:\n" + first,
+          std::string(first).append("Enter password (will not be echoed):").append(second),
+          "\nEnter password (will not be echoed):Path = line\nbreak\nSize = 15\n\n" + second}) {
+      bool rejected = false;
+      try {
+        (void)list(malformed);
+      } catch (const luciole::FileErrorException& error) {
+        rejected = error.error().kind == luciole::FileErrorKind::InvalidArgument;
+      }
+      TEST_CHECK(rejected);
+    }
+    luciole::ArchiveLimits limits;
+    limits.maxEntries = 1;
+    bool rejected = false;
+    try {
+      (void)list("\nEnter password (will not be echoed):" + first + second, limits);
+    } catch (const luciole::FileErrorException& error) {
+      rejected = error.error().kind == luciole::FileErrorKind::Unsupported;
+    }
+    TEST_CHECK(rejected);
+  }
+  void testSevenZipLiteralSelection(const Fixture& fixture, const fs::path& source) {
+    TEST_CHECK(::setenv("NF_SEVENZIP_TEST_MODE", "literal-selection", 1) == 0);
+    luciole::archive_work::Progress progress;
+    auto work = luciole::archive_work::workFor({}, {}, progress);
+    luciole::archive_work::Input input(location(source), work);
+    luciole::archive_work::Passwords passwords;
+    passwords.values.emplace_back("fixture-pass");
+    const auto destination = fixture.root / "literal-selection";
+    luciole::archive_work::extractSevenZip(
+        input, work, passwords, {"@list", "wild*card", "-poption"}, true, 1, destination.native(), "7z"
+    );
+    for (const auto* name : {"@list", "wild*card", "-poption"}) {
+      TEST_CHECK(read(destination / name) == "x");
+    }
+    TEST_CHECK(!progress.passwordNeeded.load() && fs::is_empty(fixture.root / "tmp"));
+  }
+  constexpr std::string_view terminalFixturePassword = "  tty fixture \t\x03\x04\x15\x7f ä  ";
+
+  int sevenZipPasswordProvider(int argc, char** argv, std::string_view mode) {
+    // Emulate getpass implementations that require a controlling terminal and flush pending input.
+    // The real stdin socket must remain available to providers that don't use /dev/tty.
+    for (int i = 1; i < argc; ++i) {
+      TEST_CHECK(!std::string_view(argv[i]).contains(terminalFixturePassword));
+    }
+    TEST_CHECK(!::isatty(STDIN_FILENO) && ::getsid(0) == ::getpid());
+    TEST_CHECK(::fcntl(3, F_GETFD) >= 0);
+    const bool terminal = mode == "terminal";
+    const luciole::Fd tty(terminal ? ::open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC) : -1);
+    termios attributes{};
+    if (terminal) {
+      TEST_CHECK(tty.valid() && ::tcgetsid(tty.get()) == ::getsid(0));
+      TEST_CHECK(::tcgetattr(tty.get(), &attributes) == 0 && (attributes.c_lflag & ECHO));
+    }
+    // An archive member with prompt text in its name is still an ordinary catalog record.
+    if (mode == "probe-plain") {
+      std::print("Path = Enter password:\nSize = 0\nAttributes = A -rw-r--r--\n");
+      return 0;
+    }
+    if (mode == "probe-late") {
+      std::print("Path = member\nSize = 0\nAttributes = A -rw-r--r--\nEnter password:");
+      return 0;
+    }
+    // Split both supported prompt forms across writes, with time for the worker to receive the first fragment.
+    std::print("\nEnter pass");
+    std::fflush(stdout);
+    std::this_thread::sleep_for(20ms);
+    if (g_strcmp0(g_getenv("NF_SEVENZIP_TEST_EXPECT_PROBE"), "1") == 0) {
+      pollfd input{STDIN_FILENO, POLLIN, 0};
+      // No password bytes, newline or EOF may be sent during the initial listing.
+      TEST_CHECK(::poll(&input, 1, 0) == 0);
+    }
+    if (mode == "probe-partial") {
+      return 8;
+    }
+    if (mode == "probe-hang") {
+      while (true) {
+        ::pause();
+      }
+    }
+    std::print("{}", terminal ? "word (will not be echoed):" : "word:");
+    std::fflush(stdout);
+    if (terminal) {
+      auto hidden = attributes;
+      hidden.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+      TEST_CHECK(::tcsetattr(tty.get(), TCSAFLUSH, &hidden) == 0);
+    }
+    std::string password;
+    char byte = 0;
+    while (true) {
+      TEST_CHECK(::read(terminal ? tty.get() : STDIN_FILENO, &byte, 1) == 1);
+      if (byte == '\n') {
+        break;
+      }
+      password += byte;
+      TEST_CHECK(password.size() <= 1024);
+    }
+    if (terminal) {
+      TEST_CHECK(::tcsetattr(tty.get(), TCSANOW, &attributes) == 0);
+    }
+    if (password.empty()) {
+      return 8; // Model the failing provider's empty-password error, without crashing the test process.
+    }
+    if (password != terminalFixturePassword) {
+      std::println("\nWrong password");
+      return 2;
+    }
+    std::print("Path = member\nSize = 0\nAttributes = A -rw-r--r--\n");
+    return 0;
+  }
+
+  void testSevenZipPasswordProbe(const Fixture& fixture, const fs::path& source) {
+    TEST_CHECK(::setenv("LUCIOLE_7Z", "/proc/self/exe", 1) == 0);
+    for (const auto* mode : {"terminal", "stdin"}) {
+      TEST_CHECK(::setenv("NF_SEVENZIP_TEST_MODE", mode, 1) == 0);
+      for (const auto password : {std::string_view{}, std::string_view("wrong"), terminalFixturePassword}) {
+        TEST_CHECK(::setenv("NF_SEVENZIP_TEST_EXPECT_PROBE", password.empty() ? "1" : "0", 1) == 0);
+        luciole::archive_work::Progress progress;
+        luciole::archive_work::Work work{{}, {}, progress, luciole::archive_work::Clock::now() + 2s, {}};
+        luciole::archive_work::Input input(location(source), work);
+        luciole::archive_work::Passwords passwords;
+        if (!password.empty()) {
+          passwords.values.emplace_back(password);
+        }
+        if (password == terminalFixturePassword) {
+          const auto members = luciole::archive_work::sevenZipCatalog(input, work, passwords, "7z");
+          TEST_CHECK(members.size() == 1 && members[0].path == "member" && !progress.passwordNeeded.load());
+        } else {
+          std::optional<luciole::FileErrorKind> rejected;
+          try {
+            (void)luciole::archive_work::sevenZipCatalog(input, work, passwords, "7z");
+          } catch (const luciole::FileErrorException& error) {
+            rejected = error.error().kind;
+          }
+          TEST_CHECK(rejected == luciole::FileErrorKind::Denied && progress.passwordNeeded.load());
+        }
+        TEST_CHECK(fs::is_empty(fixture.root / "tmp"));
+      }
+    }
+    TEST_CHECK(::setenv("NF_SEVENZIP_TEST_EXPECT_PROBE", "1", 1) == 0);
+    for (const std::string_view mode : {"probe-plain", "probe-partial", "probe-late", "probe-hang", "probe-cancel"}) {
+      TEST_CHECK(::setenv("NF_SEVENZIP_TEST_MODE", mode == "probe-cancel" ? "probe-hang" : mode.data(), 1) == 0);
+      luciole::archive_work::Progress progress;
+      luciole::CancelToken cancel;
+      luciole::archive_work::Work work{
+          {}, cancel, progress, luciole::archive_work::Clock::now() + (mode == "probe-hang" ? 150ms : 2s), {}
+      };
+      luciole::archive_work::Input input(location(source), work);
+      if (mode == "probe-plain") {
+        const auto members = luciole::archive_work::sevenZipCatalog(input, work, {}, "7z");
+        TEST_CHECK(members.size() == 1 && members[0].path == "Enter password:");
+      } else {
+        std::jthread interrupt;
+        if (mode == "probe-cancel") {
+          interrupt = std::jthread([&] {
+            std::this_thread::sleep_for(100ms);
+            cancel.cancel();
+          });
+        }
+        std::optional<luciole::FileErrorKind> rejected;
+        try {
+          (void)luciole::archive_work::sevenZipCatalog(input, work, {}, "7z");
+        } catch (const luciole::FileErrorException& error) {
+          rejected = error.error().kind;
+        }
+        const auto expected = mode == "probe-cancel" ? luciole::FileErrorKind::Cancelled
+            : mode == "probe-hang"                   ? luciole::FileErrorKind::Other
+                                                     : luciole::FileErrorKind::InvalidArgument;
+        TEST_CHECK(rejected == expected);
+      }
+      TEST_CHECK(!progress.passwordNeeded.load() && fs::is_empty(fixture.root / "tmp"));
+    }
+  }
+
   int sevenZipProviderFailures() {
     Fixture fixture;
     const auto tools = fixture.root / "tools", source = fixture.root / "source.7z", marker = fixture.root / "marker";
@@ -2345,6 +2664,22 @@ case "$NF_SEVENZIP_TEST_MODE" in
   listing-duplicate) printf 'Path = x\nPath = y\nSize = 1\n';;
   listing-mode) printf 'Path = x\nSize = 1\nAttributes = D -rw-r--r--\n';;
   listing-link) printf 'Path = x\nSize = 1\nAttributes = A lrwxrwxrwx\n';;
+  listing-output) printf '%s' "$NF_SEVENZIP_TEST_LISTING";;
+  literal-selection)
+    # Legacy p7zip treats positional @ names as listfiles even following --.
+    at=0; wild=0; dash=0; literal=0; output=
+    for argument do
+      case "$argument" in
+        '-i!@list') at=1;;
+        '-i!wild*card') wild=1;;
+        '-i!-poption') dash=1;;
+        -spd) literal=1;;
+        -o*) output=${argument#-o};;
+        '@list'|'wild*card'|'-poption') exit 7;;
+      esac
+    done
+    [ "$at$wild$dash$literal" = 1111 ] && [ -d "$output" ] || exit 7
+    for member in '@list' 'wild*card' '-poption'; do printf 'x' > "$output/$member" || exit 7; done;;
   hang) printf '%s' "$$" > "$NF_SEVENZIP_TEST_MARKER"; while :; do :; done;;
   *) exit 7;;
 esac
@@ -2352,6 +2687,8 @@ esac
     fs::permissions(tools / "7z", fs::perms::owner_all);
     TEST_CHECK(::setenv("LUCIOLE_7Z", (tools / "7z").c_str(), 1) == 0);
     TEST_CHECK(::setenv("NF_SEVENZIP_TEST_MARKER", marker.c_str(), 1) == 0);
+    testSevenZipListingPrompts(source);
+    testSevenZipLiteralSelection(fixture, source);
     for (const std::string mode : {"corrupt", "fatal", "memory", "noise", "early", "hang", "cancel", "changed"}) {
       const auto output = fixture.root / (mode + "-output");
       const bool waiting = mode == "hang" || mode == "cancel" || mode == "changed";
@@ -2434,6 +2771,7 @@ esac
     passwords.values.emplace_back("fixture-pass");
     const auto members = luciole::archive_work::sevenZipCatalog(input, work, passwords, "7z");
     TEST_CHECK(members.size() == 1 && members[0].path == "member");
+    testSevenZipPasswordProbe(fixture, source);
     return 0;
   }
   void testSevenZipProviders(const Fixture& fixture, Pump& pump) {
@@ -2487,6 +2825,7 @@ esac
       );
       TEST_CHECK((fs::status(*opened->location.nativePath()).permissions() & fs::perms::owner_exec) == fs::perms::none);
       write(source, bytes);
+      test::backdate(source);
       const auto stale = fixture.root / ("sevenzip-stale-" + std::string(reference.name));
       TEST_CHECK(service.extract(location(source), location(stale), {}, known));
       wait(service, pump);
@@ -2505,7 +2844,7 @@ esac
       if (failure == 0) {
         bad.resize(bad.size() - 1);
       } else if (failure == 1) {
-        bad[8] ^= 1;
+        bad[8] ^= 1; // Start header CRC, ignored by some libarchive versions.
       } else if (failure == 2) {
         bad[32] ^= 1;
       } else if (failure == 3) {
@@ -2524,6 +2863,12 @@ esac
       write(source, bad);
       luciole::ArchiveService service(limits);
       const auto destination = fixture.root / ("sevenzip-rejected-" + std::to_string(failure));
+      if (failure == 1 || failure == 7) {
+        TEST_CHECK(service.inspect(location(source)));
+        wait(service, pump);
+        TEST_CHECK(service.error() && service.error()->kind == luciole::FileErrorKind::InvalidArgument);
+        TEST_CHECK(!service.catalog() && !service.passwordRequest());
+      }
       TEST_CHECK(service.extract(location(source), location(destination)));
       wait(service, pump);
       if (!service.error()) {
@@ -2674,6 +3019,7 @@ esac
       wait(service, pump);
       TEST_CHECK(!service.error() && read(selected / "alias") == "XZ payload" && !fs::exists(selected / "file"));
       write(source, bytes);
+      test::backdate(source);
       const auto stale = fixture.root / ("xz-stale-" + std::to_string(variant));
       TEST_CHECK(service.extract(location(source), location(stale), {}, known));
       wait(service, pump);
@@ -2936,19 +3282,21 @@ esac
     fs::create_directories(decisions / "same");
     fs::create_directories(decisions / "same (1)");
     write(decisions / "same/canary", "skip preserves existing");
-    write(decisions / "same (1)/canary", "replace discards existing");
+    write(decisions / "same (1)/canary", "keep both preserves existing");
     TEST_CHECK(service.extractMany({location(first), location(second)}, location(decisions)));
     pump.until([&] { return service.conflict().has_value() || !service.busy(); });
     TEST_CHECK(service.conflict());
     const auto oldConflict = service.conflict()->id;
     TEST_CHECK(service.resolve(oldConflict, luciole::TransferConflictChoice::Skip));
     pump.until([&] { return service.conflict() && service.conflict()->id != oldConflict; });
-    TEST_CHECK(!service.resolve(oldConflict, luciole::TransferConflictChoice::Replace));
-    TEST_CHECK(service.resolve(service.conflict()->id, luciole::TransferConflictChoice::Replace));
+    TEST_CHECK(!service.resolve(oldConflict, luciole::TransferConflictChoice::KeepBoth));
+    TEST_CHECK(!service.resolve(service.conflict()->id, luciole::TransferConflictChoice::Replace));
+    TEST_CHECK(service.resolve(service.conflict()->id, luciole::TransferConflictChoice::KeepBoth));
     wait(service, pump);
     TEST_CHECK(!service.error() && service.results()[0].outcome == luciole::TransferOutcome::Skipped);
     TEST_CHECK(read(decisions / "same/canary") == "skip preserves existing");
-    TEST_CHECK(!fs::exists(decisions / "same (1)/canary") && read(decisions / "same (1)/b.txt") == "incoming second");
+    TEST_CHECK(read(decisions / "same (1)/canary") == "keep both preserves existing");
+    TEST_CHECK(read(decisions / "same (1) (1)/b.txt") == "incoming second");
     TEST_CHECK(service.extractMany({location(first), location(second)}, location(decisions)));
     pump.until([&] { return service.conflict().has_value() || !service.busy(); });
     TEST_CHECK(service.conflict() && service.resolve(service.conflict()->id, luciole::TransferConflictChoice::Cancel));
@@ -3148,6 +3496,12 @@ esac
 } // namespace
 int main(int argc, char** argv) {
   try {
+    if (argc > 1 && std::string_view(argv[1]) == "l") {
+      const std::string_view mode = g_getenv("NF_SEVENZIP_TEST_MODE") ? g_getenv("NF_SEVENZIP_TEST_MODE") : "";
+      if (mode == "terminal" || mode == "stdin" || mode.starts_with("probe-")) {
+        return sevenZipPasswordProvider(argc, argv, mode);
+      }
+    }
     if (argc == 3 && std::string_view(argv[1]) == "--destination-filesystem") {
       testDestinationFilesystem(argv[2]);
       std::println("archive destination filesystem checks passed");
@@ -3216,6 +3570,8 @@ int main(int argc, char** argv) {
     testSevenZipProviders(fixture, pump);
     testSevenZipLiteralNames(fixture, pump);
     testSevenZipLiteralNames(fixture, pump, true);
+    testSevenZipControlNames(fixture, pump, false);
+    testSevenZipControlNames(fixture, pump, true);
     testEncryptedHeaderFailures(fixture, pump);
     testSevenZipCatalogSource(fixture);
     testSevenZipAstral(fixture, pump);
@@ -3234,6 +3590,7 @@ int main(int argc, char** argv) {
     testCompressedTarFailures(fixture, pump);
     testCompressedPaddingLimit(fixture, pump);
     testRoundTrips(fixture, pump);
+    testArchiveFolderConflicts(fixture, pump);
     testBatchExtraction(fixture, pump);
     testBatchConflictAndChanges(fixture, pump);
     testBatchPasswords(fixture, pump);
@@ -3269,6 +3626,7 @@ int main(int argc, char** argv) {
     TEST_CHECK(child && g_subprocess_wait_check(child.get(), nullptr, nullptr));
     const luciole::GioPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE));
     g_subprocess_launcher_setenv(launcher.get(), "PATH", "/luciole-no-helper-tools", TRUE);
+    g_subprocess_launcher_unsetenv(launcher.get(), "LUCIOLE_7Z");
     luciole::GioPtr<GSubprocess> native(
         g_subprocess_launcher_spawn(launcher.get(), nullptr, "/proc/self/exe", "--compressed-without-tools", nullptr)
     );

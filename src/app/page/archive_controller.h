@@ -15,6 +15,7 @@ namespace luciole {
   class FileIconCache;
   class FileLauncher;
   struct DirectoryEntry;
+  class ViewPreferenceWriter;
 } // namespace luciole
 
 struct KeyboardEvent;
@@ -29,7 +30,7 @@ class ArchiveController {
 public:
   ArchiveController(
       PageContext& page, luciole::FileLauncher& launcher, luciole::FileIconCache& icons, WaylandConnection& connection,
-      DragDropController& dragDrop
+      DragDropController& dragDrop, luciole::ViewPreferenceWriter& preferences
   );
   ~ArchiveController();
 
@@ -50,6 +51,13 @@ public:
   void refreshFormatting();
   // Keyboard hook in BrowserPage::keyboard(): handles every key while the archive browser is shown.
   bool key(const KeyboardEvent& event);
+  // Back and Forward keybinds and mouse buttons: folder history first; with none left, Back returns to the parent
+  // archive, or closes the browser at the outermost archive.
+  void navigateHistory(bool back);
+  // True while Forward in the folder view can reopen the archive that Back closed: until the page navigates.
+  bool canReenter() const;
+  // Reopens that archive at the folder and history it was left with.
+  void reenter();
   // Layout hook in BrowserPage::prepareFrame().
   void layout(Renderer& renderer, LayoutRect bounds);
 
@@ -89,11 +97,18 @@ private:
   };
   std::vector<Frame> m_frames;
   std::optional<luciole::ArchiveMember> m_pendingMember;
+  struct Reentry {
+    luciole::Location source;
+    ArchiveView::Position position;
+    std::uint64_t context = 0;
+  };
+  std::optional<Reentry> m_reentry;
   bool m_restorePosition = false;
   luciole::FileLauncher& m_launcher;
   luciole::FileIconCache& m_icons;
   WaylandConnection& m_connection;
   DragDropController& m_dragDrop;
+  luciole::ViewPreferenceWriter& m_preferences;
   ArchiveView* m_view = nullptr;
   bool m_wanted = false;
   bool m_dirty = false;

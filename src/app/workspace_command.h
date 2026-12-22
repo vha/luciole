@@ -14,6 +14,7 @@ enum class WorkspaceCommand {
   SwitchArea,
   Swap,
   NewWindow,
+  CloseWindow,
   Detach,
   MoveWindow,
   OpenOther,

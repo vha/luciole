@@ -8,7 +8,7 @@ Press `Ctrl+L`, enter an address such as `smb://server/share` and press `Enter`.
 
 You can open an SMB server address and activate one of its listed shares. The mounted share becomes visible to other applications in the same desktop session.
 
-Use **Refresh** (`F5`) to see folder changes.
+Open network folders check for changes automatically while visible, and operations done in Luciole update open panes immediately. Use **Refresh** (`F5`) to reload immediately.
 
 ## Connect over SFTP
 
@@ -31,7 +31,7 @@ Credentials go to GIO for the session and are not saved in Luciole settings or b
 
 ## Browse the Network entry
 
-Open **Network** in the sidebar, or enter `network:///`, to see servers found on your network. Open a server and its share as usual. `Ctrl+Enter` and middle-click open a discovered server in a new tab.
+Open **Network** in the sidebar, or enter `network:///`, to see servers found on your network. Servers appear as Luciole finds them. You can open a server while the status bar still shows **Finding network locations…**. `Ctrl+Enter` and middle-click open a discovered server in a new tab.
 
 Luciole finds SMB computers with its built-in WS-Discovery client, plus DNS-SD through GVfs and Avahi when available. No external helper is needed. Discovery runs only while Network is open and does not ask for credentials. **Refresh** retries it.
 
@@ -49,7 +49,7 @@ Permanent deletion refuses a folder that contains a mount point, including a sha
 
 ## Copy and move over the network
 
-Mounted, authenticated SFTP, SMB and WebDAV locations support copy and move through the installed GVfs backends. Some servers cannot keep symbolic links, raw filename bytes or every metadata field. Read-only targets, conflicts, disconnects and partial moves are reported as explicit outcomes. See [file operations](file-operations.md).
+Mounted, authenticated SFTP, SMB and WebDAV locations support copy and move through the installed GVfs backends. A move within one server is a rename on the server, so the data is not copied; if the server cannot rename, Luciole copies the item and then removes the original. Some servers cannot keep symbolic links, raw filename bytes or every metadata field. Read-only targets, conflicts, disconnects and partial moves are reported as explicit outcomes. See [file operations](file-operations.md).
 
 ## Fix "Operation not supported"
 

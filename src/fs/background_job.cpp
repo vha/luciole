@@ -23,6 +23,7 @@ void luciole::detail::runInThread(std::move_only_function<void()> work, std::mov
     delete static_cast<Request*>(data);
   });
   g_task_run_in_thread(task.get(), [](GTask* task, gpointer, gpointer data, GCancellable*) {
+    // Release worker captures before publishing completion, so cleanup draining cannot miss history they hold.
     {
       auto work = std::move(static_cast<Request*>(data)->work);
       work();

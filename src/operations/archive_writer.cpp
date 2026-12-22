@@ -102,13 +102,10 @@ namespace {
     if (status == ARCHIVE_OK) {
       status = archive_write_set_format_option(writer, "7zip", "compression", "lzma2");
     }
-    if (status == ARCHIVE_OK) {
-      status = archive_write_set_format_option(writer, "7zip", "compression-level", compressionLevel(level));
-    }
-    if (status == ARCHIVE_OK) {
-      status = archive_write_set_format_option(writer, "7zip", "threads", "1");
-    }
-    return status;
+    // The 7zip threads option applies to Zstd. Older LZMA2 writers reject it.
+    return status == ARCHIVE_OK
+        ? archive_write_set_format_option(writer, "7zip", "compression-level", compressionLevel(level))
+        : status;
   }
   void forEachChild(int fd, Work& work, const std::function<void(const std::string&)>& visit) {
     const int duplicate = ::fcntl(fd, F_DUPFD_CLOEXEC, 0);

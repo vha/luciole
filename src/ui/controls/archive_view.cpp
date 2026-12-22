@@ -392,6 +392,8 @@ void ArchiveView::sync(
   m_timeFormat = timeFormat;
   const bool switched = m_archives != archives;
   if (switched) {
+    m_back.clear();
+    m_forward.clear();
     m_archives = archives;
     m_catalog.reset();
     m_parent.clear();
@@ -414,6 +416,8 @@ void ArchiveView::sync(
       std::erase_if(m_selection, [&](const std::string& path) { return !exists(path); });
     } else {
       m_selection.clear();
+      m_back.clear();
+      m_forward.clear();
     }
     m_focus.reset();
     m_anchor.reset();
@@ -503,6 +507,13 @@ void ArchiveView::sortBy(SortColumn column, bool descending) {
 }
 std::string ArchiveView::statusText() const { return i18n::trp("archive.count.items", m_rows.size()); }
 void ArchiveView::openFolder(const std::string& path) {
+  if (path != m_parent) {
+    m_back.push_back(m_parent);
+    m_forward.clear();
+  }
+  showFolder(path);
+}
+void ArchiveView::showFolder(const std::string& path) {
   m_parent = path;
   m_selection.clear();
   m_focus.reset();
@@ -693,14 +704,36 @@ void ArchiveView::up() {
   const auto slash = m_parent.rfind('/');
   openFolder(slash == std::string::npos ? "" : m_parent.substr(0, slash));
 }
+bool ArchiveView::navigateHistory(bool back) {
+  auto& from = back ? m_back : m_forward;
+  auto& to = back ? m_forward : m_back;
+  const auto exists = [this](const std::string& path) {
+    return path.empty() || (m_catalog && std::ranges::contains(m_catalog->entries, path, &luciole::ArchiveEntry::path));
+  };
+  // A reload can remove visited folders.
+  while (!from.empty() && !exists(from.back())) {
+    from.pop_back();
+  }
+  if (from.empty()) {
+    return false;
+  }
+  to.push_back(m_parent);
+  auto target = std::move(from.back());
+  from.pop_back();
+  showFolder(target);
+  return true;
+}
 ArchiveView::Position ArchiveView::position() const {
-  return {m_parent, m_selection, m_focus, m_anchor, m_grid->scrollView().scrollOffset(), m_sort, m_descending};
+  return {m_parent, m_selection,  m_focus, m_anchor, m_grid->scrollView().scrollOffset(),
+          m_sort,   m_descending, m_back,  m_forward};
 }
 void ArchiveView::restore(Position position) {
   m_parent = std::move(position.parent);
   m_selection = std::move(position.selection);
   m_focus = position.focus;
   m_anchor = position.anchor;
+  m_back = std::move(position.back);
+  m_forward = std::move(position.forward);
   sortBy(position.sort, position.descending);
   m_grid->setSelectedIndex(m_focus);
   m_grid->scrollView().requestScrollToOffset(position.scroll);

@@ -252,11 +252,13 @@ struct IconThemePollSource::Impl : std::enable_shared_from_this<Impl> {
           G_CALLBACK(+[](GSettings*, gchar*, gpointer data) { static_cast<Impl*>(data)->queueChange(false, true); }),
           this
       );
+      // GSettings signals changes only for keys read after connecting.
       g_free(g_settings_get_string(settings, "icon-theme"));
     }
     launch();
   }
 
+  // Cancels without joining any worker on the UI thread; late completions are rejected through their weak owner.
   void close() {
     alive = false;
     changeCallback = {};

@@ -962,6 +962,11 @@ namespace {
                  "actions.app.disk-usage-remote"
              );
            }},
+      {.action = A::NewTab, .labelKey = "actions.menu.new-tab", .glyph = "plus", .keybind = K::NewTab},
+      {.action = A::NewWindow, .labelKey = "actions.menu.new-window", .glyph = "device-desktop", .keybind = K::NewWindow},
+      {.action = A::SplitView, .labelKey = "actions.menu.split-view", .glyph = "columns", .keybind = K::SplitView},
+      {.action = A::CloseWindow, .labelKey = "actions.menu.close-window", .glyph = "x", .keybind = K::CloseWindow},
+      {.action = A::ClosePane, .labelKey = "actions.menu.close-pane", .glyph = "layout-sidebar-right", .keybind = K::ClosePane},
       {.action = A::KeyboardShortcuts,
        .labelKey = "actions.app.keyboard-shortcuts",
        .glyph = "keyboard",
@@ -1108,6 +1113,11 @@ bool luciole::chooserAction(BrowserAction action) {
   case A::OpenAdmin:
   case A::OpenCurrentAdmin:
   case A::LeaveAdmin:
+  case A::NewTab:
+  case A::NewWindow:
+  case A::SplitView:
+  case A::CloseWindow:
+  case A::ClosePane:
   case A::DiskUsage:
     return false;
   }
@@ -1177,6 +1187,11 @@ bool luciole::recentAction(BrowserAction action) {
   case A::Undo:
   case A::Redo:
   case A::Operations:
+  case A::NewTab:
+  case A::NewWindow:
+  case A::SplitView:
+  case A::CloseWindow:
+  case A::ClosePane:
   case A::LeaveAdmin:
   case A::KeyboardShortcuts:
   // These read the file and write beside it or run from its folder, never in Recent.

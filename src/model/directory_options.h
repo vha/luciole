@@ -53,6 +53,7 @@ namespace luciole {
     FilenameTruncation filenameTruncation = FilenameTruncation::Middle;
     DateFormat dateFormat = DateFormat::Iso;
     TimeFormat timeFormat = TimeFormat::Hour24;
+    bool thumbnailCheckerboard = true; // Checkerboard behind transparent areas of thumbnails.
     bool operator==(const BrowsePresentation&) const = default;
   };
   struct VideoPreviewOptions {

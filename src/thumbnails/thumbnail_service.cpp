@@ -69,6 +69,14 @@ namespace {
     std::optional<luciole::ThumbnailCacheWrite> write;
     bool decodeNeeded = false;
   };
+  bool hasTransparency(const LoadedImageFile& pixels) {
+    for (std::size_t alpha = 3; alpha < pixels.rgba.size(); alpha += 4) {
+      if (pixels.rgba[alpha] != 255) {
+        return true;
+      }
+    }
+    return false;
+  }
   bool hasBuiltinProvider(std::string_view mime) {
     return mime.starts_with("image/")
         || mime.starts_with("video/")
@@ -142,12 +150,15 @@ namespace {
     const auto sourceStamp = stamp(before);
     const auto relative = std::filesystem::path(*native).lexically_relative(store.root());
     const bool insideCache = !relative.empty() && *relative.begin() != "..";
+    // A video preview is a clean picture: it skips the decorated shared cache and must never overwrite the browsing
+    // thumbnail stored there.
     const bool videoPreview = mime.starts_with("video/") && purpose == luciole::ThumbnailPurpose::Preview;
     if (!generate && !insideCache && side <= 1024 && !videoPreview) {
       if (auto cached = store.read(
               location.uri(), side, static_cast<std::uint64_t>(before.st_mtim.tv_sec),
               static_cast<std::uint64_t>(before.st_size), sourceStamp, purpose == ThumbnailPurpose::Thumbnail
           )) {
+        // Only Luciole's own video entries from an older sampling version regenerate; other writers' images stay.
         const bool oldVideo = mime.starts_with("video/")
             && cached->text.contains("Software")
             && cached->text.at("Software") == "Luciole"
@@ -584,6 +595,10 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
             request.source, request.side, request.options, request.owner->networkFilesystem, cancel, request.generate,
             request.purpose, *request.thumbnailers
         );
+        auto& image = result->loaded.image;
+        if (request.purpose == ThumbnailPurpose::Thumbnail && image.pixels) {
+          image.hasTransparency = hasTransparency(*image.pixels);
+        }
       } catch (const std::exception& error) {
         result->error = error.what();
       }
@@ -732,29 +747,32 @@ void luciole::ThumbnailService::synchronizeSources(const DirectorySnapshot& snap
     current.emplace(item.source.location().uri(), nullptr);
     names.insert(item.source.name);
   }
-  // A location is built on demand, so only entries named like a cached source build theirs.
-  for (const auto& entry : snapshot.entries) {
-    if (!names.contains(entry.name)) {
+  // Only entries named like a cached source need a location or a materialized catalogue placeholder.
+  for (std::size_t i = 0; i < snapshot.entries.size(); ++i) {
+    if (!names.contains(snapshot.entries.brief(i).name)) {
       continue;
     }
-    const auto found = current.find(entry.location().uri());
+    const auto found = current.find(snapshot.entries.location(i).uri());
     if (found != current.end()) {
-      found->second = &entry;
+      found->second = &snapshot.entries[i];
     }
   }
   for (auto it = m_state->cache.begin(); it != m_state->cache.end();) {
     const auto found = current.find(it->second.source.location().uri());
     const auto& before = it->second.source;
     const auto* after = found == current.end() ? nullptr : found->second;
+    // Pending catalogue facts are unknown, not evidence of a revision change. Its name and kind are already
+    // known, so a structural change still retires the image before the detailed facts arrive.
     if (after
-        && (before.size != after->size
-            || before.modifiedSeconds != after->modifiedSeconds
-            || before.etag() != after->etag()
-            || before.identity() != after->identity()
-            || before.contentRevision != after->contentRevision
-            || before.type != after->type
+        && (before.type != after->type
             || before.symlink != after->symlink
-            || before.contentType != after->contentType)) {
+            || (!after->metadataPending
+                && (before.size != after->size
+                    || before.modifiedSeconds != after->modifiedSeconds
+                    || before.etag() != after->etag()
+                    || before.identity() != after->identity()
+                    || before.contentRevision != after->contentRevision
+                    || before.contentType != after->contentType)))) {
       const auto old = it++;
       m_state->erase(old);
     } else {

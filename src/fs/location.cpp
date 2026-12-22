@@ -69,7 +69,9 @@ luciole::Location luciole::Location::fromCanonicalNativeUri(std::string uri) {
 }
 
 std::optional<std::string> luciole::Location::nativePath() const {
-  if (isTrash() || isRecent() || m_uri.starts_with("admin:")) {
+  // Asking GVfs for a local path can start discovery before the first frame, and for Recent makes a synchronous mount
+  // lookup that can wait on sleeping or automounted disks.
+  if (isTrash() || isRecent() || isNetworkDiscovery() || m_uri.starts_with("admin:")) {
     return std::nullopt;
   }
   const GString path(g_file_get_path(gioFile(*this).get()));
@@ -93,7 +95,9 @@ bool luciole::Location::isDeviceRoot() const {
 }
 bool luciole::Location::isTrash() const { return trashUri(m_uri); }
 bool luciole::Location::isRecent() const { return g_ascii_strncasecmp(m_uri.c_str(), "recent:", 7) == 0; }
-bool luciole::Location::isNative() const { return g_file_is_native(gioFile(*this).get()) != FALSE; }
+bool luciole::Location::isNative() const {
+  return !isNetworkDiscovery() && g_file_is_native(gioFile(*this).get()) != FALSE;
+}
 
 bool luciole::uriSchemeSupported(const char* scheme) {
   const auto* schemes = g_vfs_get_supported_uri_schemes(g_vfs_get_default());
@@ -127,6 +131,9 @@ std::optional<luciole::Location> luciole::Location::unprivilegedLocation() const
 }
 
 std::optional<luciole::Location> luciole::Location::parent() const {
+  if (*this == network()) {
+    return std::nullopt;
+  }
   const GioPtr<GFile> parent(g_file_get_parent(gioFile(*this).get()));
   return parent ? std::optional(locationFromFile(parent.get())) : std::nullopt;
 }

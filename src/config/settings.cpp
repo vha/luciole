@@ -44,6 +44,20 @@ namespace {
   constexpr auto kDropActions = std::to_array<Named<luciole::DropAction>>(
       {{luciole::DropAction::Menu, "menu"}, {luciole::DropAction::Copy, "copy"}, {luciole::DropAction::Move, "move"}}
   );
+  constexpr auto kArchiveFormats = std::to_array<Named<luciole::ArchiveFormat>>(
+      {{luciole::ArchiveFormat::Zip, "zip"},
+       {luciole::ArchiveFormat::Tar, "tar"},
+       {luciole::ArchiveFormat::TarGzip, "tar_gzip"},
+       {luciole::ArchiveFormat::TarBzip2, "tar_bzip2"},
+       {luciole::ArchiveFormat::TarZstd, "tar_zstd"},
+       {luciole::ArchiveFormat::TarXz, "tar_xz"},
+       {luciole::ArchiveFormat::SevenZip, "seven_zip"}}
+  );
+  constexpr auto kArchiveCompressionLevels = std::to_array<Named<luciole::ArchiveCompressionLevel>>(
+      {{luciole::ArchiveCompressionLevel::Fast, "fast"},
+       {luciole::ArchiveCompressionLevel::Balanced, "balanced"},
+       {luciole::ArchiveCompressionLevel::Maximum, "maximum"}}
+  );
   constexpr auto kSortFields = std::to_array<Named<luciole::SortField>>(
       {{luciole::SortField::Name, "name"},
        {luciole::SortField::Size, "size"},
@@ -372,6 +386,11 @@ namespace {
           [](S& s) -> auto& { return s.singleClickLocationEdit; }
       ),
       describe(P::BrowseArchives, "browse_archives", [](S& s) -> auto& { return s.browseArchives; }),
+      describe(P::ArchiveFormat, "archive_format", [](S& s) -> auto& { return s.archiveFormat; }, {kArchiveFormats}),
+      describe(
+          P::ArchiveCompressionLevel, "archive_compression_level",
+          [](S& s) -> auto& { return s.archiveCompressionLevel; }, {kArchiveCompressionLevels}
+      ),
       describe(
           P::ConfirmPermanentDeletion, "confirm_permanent_deletion",
           [](S& s) -> auto& { return s.confirmPermanentDeletion; }
@@ -393,6 +412,7 @@ namespace {
       describe(P::ShowCloseButtons, "show_close_buttons", [](S& s) -> auto& { return s.showCloseButtons; }),
       describe(P::ShowSidebarButton, "show_sidebar_button", [](S& s) -> auto& { return s.showSidebarButton; }),
       describe(P::ShowParentButton, "show_parent_button", [](S& s) -> auto& { return s.showParentButton; }),
+      describe(P::ShowSearchField, "show_search_field", [](S& s) -> auto& { return s.showSearchField; }),
       describe(P::ShowNewFolderButton, "show_new_folder_button", [](S& s) -> auto& { return s.showNewFolderButton; }),
       describe(P::ShowSortButton, "show_sort_button", [](S& s) -> auto& { return s.showSortButton; }),
       describe(P::ShowViewSwitch, "show_view_switch", [](S& s) -> auto& { return s.showViewSwitch; }),
@@ -445,6 +465,10 @@ namespace {
       describe(P::ShowTagsCaption, "show_tags_caption", [](S& s) -> auto& { return s.presentation.captions.tags; }),
       describe(P::ShowEmblems, "show_emblems", [](S& s) -> auto& { return s.presentation.showEmblems; }),
       describe(P::SelectionGutters, "selection_gutters", [](S& s) -> auto& { return s.presentation.selectionGutters; }),
+      describe(
+          P::ThumbnailCheckerboard, "thumbnail_checkerboard",
+          [](S& s) -> auto& { return s.presentation.thumbnailCheckerboard; }
+      ),
       describe(
           P::SidebarWidth, "sidebar_width", [](S& s) -> auto& { return s.sidebarWidth; },
           {between<luciole::kMinSidebarWidth, luciole::kMaxSidebarWidth>,
@@ -769,6 +793,8 @@ namespace {
     });
   }
 
+  // Replaces or removes only recognized preference keys; unknown values, arrays and tables written by another
+  // application version survive.
   std::string formatPatch(const Patch& patch, toml::table document, const luciole::BrowserSettings& inherited) {
     toml::table browser;
     if (const auto* existing = document["browser"].as_table()) {
@@ -831,6 +857,9 @@ template double& luciole::preferenceValue(BrowserSettings&, PreferenceKey<double
 template luciole::ActivationMode& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ActivationMode>);
 template luciole::TypingMode& luciole::preferenceValue(BrowserSettings&, PreferenceKey<TypingMode>);
 template luciole::DropAction& luciole::preferenceValue(BrowserSettings&, PreferenceKey<DropAction>);
+template luciole::ArchiveFormat& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ArchiveFormat>);
+template luciole::ArchiveCompressionLevel&
+luciole::preferenceValue(BrowserSettings&, PreferenceKey<ArchiveCompressionLevel>);
 template luciole::SortField& luciole::preferenceValue(BrowserSettings&, PreferenceKey<SortField>);
 template luciole::Grouping& luciole::preferenceValue(BrowserSettings&, PreferenceKey<Grouping>);
 template luciole::ViewMode& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ViewMode>);
@@ -850,6 +879,9 @@ template const double& luciole::preferenceValue(const BrowserSettings&, Preferen
 template const luciole::ActivationMode& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ActivationMode>);
 template const luciole::TypingMode& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<TypingMode>);
 template const luciole::DropAction& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<DropAction>);
+template const luciole::ArchiveFormat& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ArchiveFormat>);
+template const luciole::ArchiveCompressionLevel&
+luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ArchiveCompressionLevel>);
 template const luciole::SortField& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<SortField>);
 template const luciole::Grouping& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<Grouping>);
 template const luciole::ViewMode& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ViewMode>);
@@ -1044,6 +1076,7 @@ luciole::AtomicWriteState luciole::ConfigService::saveOverrides(std::span<const 
           }
         }
         applyPatch(candidate, *patch);
+        // A no-op save leaves the file's exact bytes untouched.
         if (*patch == previous) {
           return std::nullopt;
         }

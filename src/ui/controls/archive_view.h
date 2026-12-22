@@ -38,16 +38,20 @@ public:
     float scroll = 0.0F;
     SortColumn sort = SortColumn::Name;
     bool descending = false;
+    std::vector<std::string> back, forward;
   };
   Position position() const;
   void restore(Position position);
   bool key(std::uint32_t symbol, std::uint32_t modifiers);
+  // Back or Forward through the folders visited in this archive; false when there is nowhere to go.
+  bool navigateHistory(bool back);
   InputArea* focusArea() const;
 
 private:
   class Adapter;
   void rebuildCrumbs();
   void openFolder(const std::string& path);
+  void showFolder(const std::string& path);
   std::string statusText() const;
   void sortBy(SortColumn column, bool descending);
   void syncInfo();
@@ -63,6 +67,7 @@ private:
   std::vector<std::size_t> m_rows;
   std::set<std::string> m_selection;
   std::string m_parent;
+  std::vector<std::string> m_back, m_forward;
   std::optional<std::size_t> m_focus, m_anchor;
   std::function<std::uint32_t()> m_modifiers;
   std::function<void(std::vector<std::string>)> m_extract, m_extractHere, m_drag;

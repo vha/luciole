@@ -40,6 +40,10 @@ private:
   const InputArea* m_identity = nullptr; // Compared only; resolved afresh from the live tree each frame.
   std::optional<luciole::FileTooltipTarget> m_file;
   TooltipContent m_controlContent;
+  TooltipContent m_presentedContent;
+  LayoutSize m_presentedBounds{};
+  std::uint64_t m_textMetricsGeneration = 0;
+  float m_renderScale = 0.0F;
   LayoutRect m_anchor{};
   TooltipPlacement m_placement = TooltipPlacement::Default;
   bool m_ready = false;

@@ -128,7 +128,7 @@ namespace luciole::transfer {
     }
   }
 
-  Writeback::Volume& Writeback::observe(int directory, dev_t device, bool requireSync) {
+  Writeback::Volume& Writeback::classify(int directory, dev_t device) {
     if (const auto alias = m_aliases.find(device); alias != m_aliases.end()) {
       device = alias->second;
     }
@@ -136,7 +136,7 @@ namespace luciole::transfer {
     if (it == m_volumes.end()) {
       dev_t backing = device, filesystem = device;
       std::optional<MountInfo> mount;
-      if (major(device) == 0) {
+      if (major(device) == 0 || ops.mountinfo) {
         mount = resolveMount(directory, m_mountinfo, ops.mountinfo);
         if (mount && mount->source.starts_with("/dev/")) {
           filesystem = mount->filesystem;
@@ -151,6 +151,7 @@ namespace luciole::transfer {
       }
       auto [entry, inserted] = m_volumes.try_emplace(filesystem);
       if (inserted) {
+        entry->second.rclone = mount && mount->type == "fuse.rclone";
         entry->second.removable = ops.removable ? ops.removable(directory, device) : removableBlockDevice(backing);
         if (ops.paceLimit) {
           entry->second.paceLimit = ops.paceLimit(directory, device);
@@ -169,7 +170,22 @@ namespace luciole::transfer {
       }
       it = entry;
     }
-    auto& volume = it->second;
+    return it->second;
+  }
+
+  bool Writeback::refusesWindowsNames(int directory) {
+    const auto mount = resolveMount(directory, m_mountinfo, ops.mountinfo);
+    return mount
+        && (mount->type == "fuseblk"
+            || mount->type == "ntfs"
+            || mount->type == "ntfs3"
+            || mount->type == "vfat"
+            || mount->type == "msdos"
+            || mount->type == "exfat");
+  }
+
+  Writeback::Volume& Writeback::observe(int directory, dev_t device, bool requireSync) {
+    auto& volume = classify(directory, device);
     if (volume.removable || requireSync) {
       pin(volume, directory);
     }

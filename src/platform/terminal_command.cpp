@@ -36,6 +36,7 @@ namespace {
     result.front() = executable.get();
     return result;
   }
+  // An explicit choice that is invalid fails rather than falling back to discovery. TERM is not consulted.
   std::vector<std::string> select(const std::string& configured) {
     if (!configured.empty()) {
       return parse(configured);

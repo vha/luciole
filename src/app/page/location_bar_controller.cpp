@@ -170,9 +170,13 @@ std::unique_ptr<Flex> LocationBarController::buildSearchArea() {
                  input.inputArea()->setTooltip(i18n::tr("location.search.recursive-hint"));
                  input.setOnFocusGain([this] {
                    m_filterOpen = true;
+                   syncSearchVisibility();
                    m_page.requestSync();
                  });
-                 input.setOnFocusLoss([this] { m_page.requestSync(); });
+                 input.setOnFocusLoss([this] {
+                   syncSearchVisibility();
+                   m_page.requestSync();
+                 });
                }}
       ),
       ui::button(
@@ -243,7 +247,13 @@ void LocationBarController::buildCompletion(Node& toolbar) {
   auto completion = std::make_unique<ContextMenuControl>();
   m_completionControl = completion.get();
   completion->setOnActivate([this](const ContextMenuControlEntry& entry) {
-    acceptCompletion(static_cast<std::size_t>(entry.id), false);
+    // The previous list can still be visible while a new request or layout is pending.
+    if (!m_completionDirty
+        && !m_completionText.empty()
+        && !m_location->composing()
+        && m_completionContext == m_page.locationBrowser().contextSerial()) {
+      acceptCompletion(static_cast<std::size_t>(entry.id), true);
+    }
   });
   auto completionFrame = ui::column(
       {.out = &m_completionFrame,
@@ -274,6 +284,10 @@ bool LocationBarController::breadcrumbsContain(float x, float y) const {
   return m_breadcrumbScroll->visible() && m_breadcrumbScroll->containsScenePoint(x, y);
 }
 
+bool LocationBarController::completionsContain(float x, float y) const {
+  return m_completionFrame && m_completionFrame->visible() && m_completionFrame->containsScenePoint(x, y);
+}
+
 bool LocationBarController::completeOnTab(std::uint32_t modifiers) {
   return m_editingLocation
       && m_location != nullptr
@@ -289,11 +303,7 @@ void LocationBarController::pointer(const PointerEvent& event, float x, float y)
               && (std::abs(x - m_blankLocationClick->x) > 6.0F || std::abs(y - m_blankLocationClick->y) > 6.0F)))) {
     m_blankLocationClick.reset();
   }
-  if (event.type == PointerEvent::Type::Button
-      && event.pressed
-      && m_editingLocation
-      && m_completionFrame
-      && !m_completionFrame->containsScenePoint(x, y)) {
+  if (event.type == PointerEvent::Type::Button && event.pressed && m_editingLocation && !completionsContain(x, y)) {
     clearCompletions();
   }
 }
@@ -434,7 +444,7 @@ void LocationBarController::focusResults() {
 void LocationBarController::syncLocation(const std::optional<luciole::Location>& location, bool viewMoved) {
   // The filter belongs to the focused view; it stays open while only the deepest Miller column changes.
   if (viewMoved) {
-    m_filterOpen = false;
+    m_filterOpen = !m_page.browser().searchQuery().empty();
     if (m_page.dispatcher().focusedArea() == m_filterInput->inputArea()) {
       m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
     }
@@ -461,6 +471,7 @@ void LocationBarController::sync() {
   const auto& location = m_page.locationBrowser().model().snapshot().location;
   const bool admin = location && location->isAdmin();
   syncLocationVisibility();
+  syncSearchVisibility();
   syncAdministrator();
   m_location->setInvalid(m_locationInvalid);
   const bool recursive = m_page.browser().searchRecursive();
@@ -543,6 +554,26 @@ void LocationBarController::syncLocationVisibility() {
   m_location->setParticipatesInLayout(showInput);
   m_breadcrumbScroll->setVisible(!showInput);
   m_breadcrumbScroll->setParticipatesInLayout(!showInput);
+}
+
+void LocationBarController::syncSearchVisibility() {
+  const bool active =
+      m_filterInput->inputArea()->focused() || m_filterInput->composing() || !m_page.browser().searchQuery().empty();
+  if (!active) {
+    m_filterOpen = false;
+  }
+  const bool shown = m_page.settings().showSearchField || active;
+  m_searchArea->setVisible(shown);
+  m_searchArea->setParticipatesInLayout(shown);
+}
+
+void LocationBarController::hideUnusedSearch() {
+  if (m_filterInput->composing() || !m_page.browser().searchQuery().empty()) {
+    return;
+  }
+  if (m_filterInput->inputArea()->focused() && m_page.fileList() != nullptr) {
+    m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+  }
 }
 
 void LocationBarController::syncAdministrator() {
@@ -742,7 +773,10 @@ void LocationBarController::layoutCompletions(Renderer& renderer) {
       std::clamp(anchor.x, 8.0F, std::max(8.0F, static_cast<float>(m_page.surface().width()) - width - 8.0F)),
       anchor.y + anchor.height + 4.0F, x, y
   );
-  m_completionControl->setMenuWidth(width);
+  // Setting the width rebuilds the rows, which would lose the pressed row before release.
+  if (m_completionControl->width() != width) {
+    m_completionControl->setMenuWidth(width);
+  }
   m_completionFrame->arrange(renderer, {x, y, width, m_completionControl->preferredHeight()});
 }
 
@@ -960,6 +994,7 @@ void LocationBarController::openFilter(bool selectAll, bool preserveTextInput) {
   if (!m_filterInput->composing() && m_filterInput->value() != m_page.browser().searchQuery()) {
     m_filterInput->setValue(m_page.browser().searchQuery());
   }
+  // Focus gain reveals a hidden field through syncSearchVisibility().
   m_page.dispatcher().setFocus(m_filterInput->inputArea(), preserveTextInput);
   if (selectAll) {
     m_filterInput->selectAll();
@@ -968,7 +1003,7 @@ void LocationBarController::openFilter(bool selectAll, bool preserveTextInput) {
 }
 
 void LocationBarController::changeNameFilter(const std::string& text) {
-  m_filterOpen = true;
+  m_filterOpen = m_filterInput->inputArea()->focused() || !text.empty();
   m_page.browser().setSearchComposing(m_filterInput->composing());
   if (text == m_page.browser().searchQuery()) {
     return;
@@ -988,6 +1023,7 @@ void LocationBarController::closeFilter() {
   m_filterOpen = false;
   m_filterInput->setValue({});
   m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+  syncSearchVisibility();
   m_page.requestSync();
 }
 

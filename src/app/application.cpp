@@ -18,6 +18,7 @@
 #include "fs/gio_ptr.h"
 #include "platform/desktop_integration.h"
 #include "platform/file_chooser_portal.h"
+#include "platform/launch_activation.h"
 #include "render/animation/motion_service.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -109,6 +110,7 @@ int luciole::runApplication(const std::optional<std::string>& initialLocation, S
   // threshold would otherwise grow and leave them in the heap (measured: 14 MiB less at 100,000 entries).
   mallopt(M_MMAP_THRESHOLD, 128 * 1024);
 #endif
+  auto activationToken = takeStartupActivationToken();
   initLogFile();
   initLogLevelFromEnvironment();
   std::optional<luciole::Location> location;
@@ -124,11 +126,10 @@ int luciole::runApplication(const std::optional<std::string>& initialLocation, S
     instance.emplace();
   }
   startupTrace("instance-ready");
-  if (mode == StartupMode::Normal && instance->role() == luciole::InstanceService::Role::Secondary) {
-    const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
-    if (instance->forward(location, token != nullptr ? token : "")) {
-      return EXIT_SUCCESS;
-    }
+  if (mode == StartupMode::Normal
+      && instance->role() == luciole::InstanceService::Role::Secondary
+      && instance->forward(location, activationToken)) {
+    return EXIT_SUCCESS;
   }
   g_stopRequested = 0;
   const auto previousTerm = std::signal(SIGTERM, stopRequested);
@@ -172,7 +173,11 @@ int luciole::runApplication(const std::optional<std::string>& initialLocation, S
     WorkspaceApplication application(connection, renderer, textInput, clipboard, config.settings().browser);
     application.imageTextures().initialize(&graphics);
     if (mode == StartupMode::Normal) {
-      application.start(std::move(location));
+      InstanceRequest request{.locations = {}, .activationToken = std::move(activationToken)};
+      if (location) {
+        request.locations.push_back(std::move(*location));
+      }
+      application.open(request);
     }
     startupTrace("workspace-ready");
     std::optional<luciole::FileManagerService> fileManager;
@@ -195,6 +200,7 @@ int luciole::runApplication(const std::optional<std::string>& initialLocation, S
       application.pointer(event);
     });
     connection.setKeyboardEventCallback([&application](const KeyboardEvent& event) { application.keyboard(event); });
+    // Drag destinations follow held modifiers even while the pointer stays still.
     connection.setKeyboardModifiersCallback([&clipboard](std::uint32_t) { clipboard.refreshDrag(); });
     connection.setKeyboardFocusCallback([&application, &clipboard](wl_surface* surface, bool entered) {
       application.focus(surface, entered);

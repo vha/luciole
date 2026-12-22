@@ -29,11 +29,11 @@ The package metadata in [nix/package.nix](nix/package.nix) uses:
 
 Linux with a Wayland compositor and EGL/OpenGL ES support is required. Neither the Noctalia shell nor Umbriel is a runtime dependency. Luciole uses a static internal copy of Noctalia's UI library, without a Qt or GTK widget dependency.
 
-The flake declares `x86_64-linux` and `aarch64-linux`. Builds and runtime checks are verified on x86_64; ARM outputs have only been evaluated. CI additionally builds with Alpine edge's native musl toolchain on x86_64, runs the folder-total and disk-usage suites, and checks `--help` and `--version` without a compositor. This does not cover a graphical Alpine session or other musl distributions and architectures.
+The flake declares `x86_64-linux` and `aarch64-linux`. Builds and runtime checks are verified on x86_64. ARM outputs have only been evaluated. CI additionally builds with Alpine's native musl toolchain on x86_64, runs the folder-total and disk-usage suites, and checks `--help` and `--version` without a compositor. This does not cover a graphical Alpine session or other musl distributions and architectures.
 
 Build tools: Meson 1.1+, Ninja, pkg-config, wayland-scanner, a C compiler and a C++23 compiler/standard library. Required library facilities include `std::print`, `std::expected` and `std::move_only_function`. GNU builds are verified with GCC/libstdc++ 16.2 on glibc and 15.2 on Alpine/musl; an older compiler minimum and Clang/libc++ compatibility have not been established. Meson supplies the experimental-library flags when it detects libc++.
 
-The Alpine CI job uses `alpine:edge` for the required current Wayland protocol definitions and C++23 toolchain. Checkout and cache actions run on the Ubuntu host, and Docker runs the native musl build. Its dependency list is maintained in [CI](.github/workflows/ci.yml); the full test suite and lint continue running in the Arch job.
+The Alpine CI job uses `alpine:latest` to follow the latest stable release. Checkout and cache actions run on the Ubuntu host, and Docker runs the native musl build. The [CI workflow](.github/workflows/ci.yml) lists the dependencies. The full test suite and lint run on Arch.
 
 Alpine's `stb` package installs `stb_image_resize2.h` directly in `/usr/include`. The CI container exposes that packaged header as `/usr/local/include/stb/stb_image_resize2.h` to match the shared library's include path. It does not download or bundle another copy of stb.
 
@@ -116,7 +116,7 @@ In addition to linked-library runtime packages, ship or recommend the following 
 | `pdftoppm`, `pdfinfo` | PDF support, usually from Poppler utilities. |
 | `bat` | Optional syntax highlighting in text previews. |
 | `bwrap` (Bubblewrap) | Optional sandbox for installed XDG `.thumbnailer` helpers. Requires working namespace isolation. |
-| `7zz`, `7z` or `7za` | Encrypted 7z input; searched in that order. `LUCIOLE_7Z` can select an absolute executable path. |
+| `7zz`, `7z` or `7za` | Encrypted 7z input, including compatible p7zip; encrypted RAR additionally requires RAR decoding support. Searched in that order. `LUCIOLE_7Z` can select an absolute executable path. |
 | `xdg-terminal-exec` | Recommended for automatic terminal selection; configured commands and supported terminals can also be used directly. |
 
 Missing optional helpers do not prevent ordinary local browsing. File Roller, Ark, Qt/KIO, unrar and a Samba server are not Luciole dependencies. User scripts require their own interpreters; Luciole does not require a scripting language at runtime.
@@ -241,7 +241,7 @@ meson compile -C build-check
 meson test -C build-check --print-errorlogs
 ```
 
-Tests additionally need Python 3, `dbus-daemon`, `glib-compile-schemas`, `wayland-server` development files and libwebp development files. Provide FFmpeg, ffmpegthumbnailer, Poppler utilities, 7-Zip and image loaders, including AVIF/HEIF support. The `thumbnail` suite's format checks expect a Glycin-enabled GdkPixbuf; without Glycin its PNG-compressed ICO check fails. Ordinary headless suites need no compositor; their local-VFS override does not verify GVfs activation.
+Tests additionally need Python 3, `dbus-daemon`, `glib-compile-schemas`, `wayland-server` development files and libwebp development files. Provide FFmpeg, Poppler utilities, 7-Zip and image loaders for WebP, JPEG XL and AVIF/HEIF. The optional `ffmpegthumbnailer` executable enables the real filmstrip comparison in the `thumbnail` suite; without it the suite checks plain video thumbnails, and missing and failing helper fallback checks always run. The suite checks PNG-compressed ICO support against the installed GdkPixbuf loader and always verifies transparency in 32-bit DIB icons. Ordinary headless suites need no compositor; their local-VFS override does not verify GVfs activation.
 
 Smoke-test the installed binary's help/version, configuration validation, fonts, completions and an installed window with asset overrides unset. Verify image/helper availability and session access to `trash:///`. Use disposable files for operation checks. Destructive whole-Trash checks require a private mount namespace hiding user drives, not just temporary HOME/XDG directories.
 

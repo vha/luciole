@@ -28,7 +28,7 @@ namespace {
              "XDG_VIDEOS_DIR=\"$HOME/Missing videos\"\nXDG_PUBLICSHARE_DIR=\"$HOME\"\n"
              "XDG_TEMPLATES_DIR=\"$HOME/Templates\"\nXDG_DOWNLOAD_DIR=\""
           << (root / "outside downloads").native()
-          << "\"\n";
+          << "\"\nXDG_PROJECTS_DIR=\"$HOME/Projects\"\n";
     }
     ~Fixture() { fs::remove_all(root); }
     luciole::Location location(const std::string& name) const {
@@ -220,8 +220,13 @@ namespace {
     pump.ready(service);
     TEST_CHECK(!service.contains(stale.location) && !fs::exists(sharedPath));
     const auto& places = service.userPlaces();
+#if GLIB_CHECK_VERSION(2, 90, 0)
+    constexpr std::size_t expectedPlaces = 8;
+#else
+    constexpr std::size_t expectedPlaces = 7;
+#endif
     TEST_CHECK(
-        places.size() == 7
+        places.size() == expectedPlaces
         && places.front().bookmark.label == "Home"
         && places.back().bookmark.location == luciole::Location::trash()
     );
@@ -230,6 +235,16 @@ namespace {
     TEST_CHECK(std::ranges::any_of(places, [&](const auto& p) {
       return p.bookmark.label == "Downloads" && p.bookmark.location == fixture.location("outside downloads");
     }));
+#if GLIB_CHECK_VERSION(2, 90, 0)
+    const auto projects =
+        std::ranges::find(places, std::string("Projects"), [](const auto& p) { return p.bookmark.label; });
+    TEST_CHECK(projects != places.end() && projects->bookmark.location == fixture.location("home/Projects"));
+    const auto videos =
+        std::ranges::find(places, std::string("Videos"), [](const auto& p) { return p.bookmark.label; });
+    const auto templates =
+        std::ranges::find(places, std::string("Templates"), [](const auto& p) { return p.bookmark.label; });
+    TEST_CHECK(videos != places.end() && templates != places.end() && videos < projects && projects < templates);
+#endif
     TEST_CHECK(service.bookmarks().size() == places.size());
     const auto home = places.front().bookmark;
     const auto downloads =
@@ -391,7 +406,9 @@ namespace {
     const auto a = fixture.pin("sep-a");
     const auto b = fixture.pin("sep-b");
     const auto c = fixture.pin("sep-c");
-    write(shared, a.location.uri() + " sep-a\n" + b.location.uri() + " sep-b\n" + c.location.uri() + " sep-c\n");
+    const auto bookmarks =
+        a.location.uri() + " sep-a\n" + b.location.uri() + " sep-b\n" + c.location.uri() + " sep-c\n";
+    write(shared, bookmarks);
     luciole::PinService service(path, shared, {});
     service.reload();
     pump.ready(service);
@@ -407,7 +424,7 @@ namespace {
     TEST_CHECK(
         !service.addSeparator(0) && !service.addSeparator(count) && !service.addSeparator(row(service, b.location))
     );
-    TEST_CHECK(read(path).contains("place_separators") && !read(shared).contains("separator"));
+    TEST_CHECK(read(path).contains("place_separators") && read(shared) == bookmarks);
     luciole::PinService restarted(path, shared, {});
     restarted.reload();
     pump.ready(restarted);
@@ -436,19 +453,49 @@ namespace {
     TEST_CHECK(service.removeSeparator(at));
     pump.ready(service);
     TEST_CHECK(service.separators().empty() && !read(path).contains("place_separators"));
-
-    // Another instance changes only the separators. state.toml isn't watched, so this one still has the old ones:
-    // its next write reports the conflict and adopts the other instance's separators instead of overwriting them.
+  }
+  void testSeparatorConflicts(const Fixture& fixture) {
+    // Earlier pin edits can queue a bookmarks reload that also reads state.toml. Use a fresh document and
+    // change only the private layout so the first instance keeps its stale snapshot until it writes.
+    Pump pump;
+    const auto path = fixture.root / "separator-conflicts/state.toml";
+    const auto shared = fixture.root / "separator-conflicts/bookmarks";
+    const auto a = fixture.pin("sep-a");
+    const auto b = fixture.pin("sep-b");
+    const auto c = fixture.pin("sep-c");
+    write(shared, a.location.uri() + " sep-a\n" + b.location.uri() + " sep-b\n" + c.location.uri() + " sep-c\n");
+    luciole::PinService service(path, shared, {});
+    service.reload();
+    pump.ready(service);
     luciole::PinService other(path, shared, {});
     other.reload();
     pump.ready(other);
+
+    // A conflicting write adopts the other instance's separators without overwriting them.
     TEST_CHECK(other.addSeparator(row(other, b.location)));
     pump.ready(other);
-    const auto theirs = read(path);
-    TEST_CHECK(service.separators().empty() && service.addSeparator(row(service, a.location)));
+    const auto withSeparator = read(path);
+    TEST_CHECK(service.separators().empty());
+    TEST_CHECK(service.addSeparator(row(service, a.location)));
     pump.ready(service);
-    TEST_CHECK(!service.error().empty() && read(path) == theirs);
+    TEST_CHECK(!service.error().empty() && read(path) == withSeparator);
     TEST_CHECK((service.separators() == other.separators()));
+
+    // With both instances showing the same two lines, a heading edit alone must also cause a conflict.
+    TEST_CHECK(other.addSeparator(row(other, c.location)));
+    pump.ready(other);
+    service.reload();
+    pump.ready(service);
+    const auto first = row(service, b.location);
+    const auto second = row(service, c.location);
+    TEST_CHECK(service.error().empty() && (service.separators() == std::vector{first, second}));
+    TEST_CHECK(other.setSeparatorHeading(first, "Theirs"));
+    pump.ready(other);
+    const auto withHeading = read(path);
+    TEST_CHECK(service.separatorHeading(first).empty());
+    TEST_CHECK(service.removeSeparator(second));
+    pump.ready(service);
+    TEST_CHECK(!service.error().empty() && read(path) == withHeading && service.separatorHeading(first) == "Theirs");
 
     // A write that can't read state.toml keeps showing the separators on record, not the unsaved ones.
     const auto kept = service.separators();
@@ -604,7 +651,9 @@ namespace {
     const auto a = fixture.pin("head-a");
     const auto b = fixture.pin("head-b");
     const auto c = fixture.pin("head-c");
-    write(shared, a.location.uri() + " head-a\n" + b.location.uri() + " head-b\n" + c.location.uri() + " head-c\n");
+    const auto bookmarks =
+        a.location.uri() + " head-a\n" + b.location.uri() + " head-b\n" + c.location.uri() + " head-c\n";
+    write(shared, bookmarks);
     luciole::PinService service(path, shared, {});
     service.reload();
     pump.ready(service);
@@ -622,7 +671,7 @@ namespace {
     TEST_CHECK(service.setSeparatorHeading(first, "Projects"));
     pump.ready(service);
     TEST_CHECK(service.separatorHeading(first) == "Projects" && service.separatorHeading(second).empty());
-    TEST_CHECK(read(path).contains("Projects") && !read(shared).contains("Projects"));
+    TEST_CHECK(read(path).contains("Projects") && read(shared) == bookmarks);
     luciole::PinService restarted(path, shared, {});
     restarted.reload();
     pump.ready(restarted);
@@ -640,17 +689,6 @@ namespace {
     TEST_CHECK(service.setSeparatorHeading(first, {}));
     pump.ready(service);
     TEST_CHECK(service.separatorHeading(first).empty() && !read(path).contains("place_separator_headings"));
-
-    // Another instance gives the separator a heading; this one, still without it, reports the conflict on its next
-    // write and takes the heading instead of dropping it.
-    restarted.reload();
-    pump.ready(restarted);
-    TEST_CHECK(restarted.setSeparatorHeading(first, "Theirs"));
-    pump.ready(restarted);
-    const auto theirs = read(path);
-    TEST_CHECK(service.separatorHeading(first).empty() && service.removeSeparator(first + 1));
-    pump.ready(service);
-    TEST_CHECK(!service.error().empty() && read(path) == theirs && service.separatorHeading(first) == "Theirs");
   }
   void testMergedHeadings(const Fixture& fixture) {
     Pump pump;
@@ -742,6 +780,7 @@ int main() {
     testPlacesAndPins(fixture);
     testExistingNetworkLayout(fixture);
     testSeparators(fixture);
+    testSeparatorConflicts(fixture);
     testSeparatorGaps(fixture);
     testSeparatorDrops(fixture);
     testSeparatorsFollowExternalChanges(fixture);

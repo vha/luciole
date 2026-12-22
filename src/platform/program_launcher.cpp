@@ -273,23 +273,21 @@ void luciole::launchProgram(
     }
     argv.push_back(*path);
   }
-  const GioPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE));
-  g_subprocess_launcher_set_cwd(launcher.get(), cwd->c_str());
-  g_subprocess_launcher_unsetenv(launcher.get(), "XDG_ACTIVATION_TOKEN");
-  g_subprocess_launcher_unsetenv(launcher.get(), "DESKTOP_STARTUP_ID");
-  if (!activationToken.empty()) {
-    g_subprocess_launcher_setenv(launcher.get(), "XDG_ACTIVATION_TOKEN", activationToken.c_str(), true);
-  }
-  std::vector<const char*> raw;
+  const auto context = launchContext(activationToken);
+  const std::unique_ptr<char*, decltype(&g_strfreev)> environment(
+      g_app_launch_context_get_environment(context.get()), g_strfreev
+  );
+  std::vector<char*> raw;
   raw.reserve(argv.size() + 1);
-  for (const auto& argument : argv) {
-    raw.push_back(argument.c_str());
+  for (auto& argument : argv) {
+    raw.push_back(argument.data());
   }
   raw.push_back(nullptr);
   check(token);
   GError* error = nullptr;
-  const GioPtr<GSubprocess> process(g_subprocess_launcher_spawnv(launcher.get(), raw.data(), &error));
-  if (!process) {
+  // Let GLib detach the program. Linux sends parent-death signals when the spawning
+  // thread exits, so an idle GIO worker retiring can kill a direct child like appimage-run.
+  if (!g_spawn_async(cwd->c_str(), raw.data(), environment.get(), G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, &error)) {
     const GErrorPtr owned(error);
     throwFileError(FileErrorKind::Other, owned ? owned->message : i18n::tr("launch.program.start-failed"));
   }

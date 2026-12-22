@@ -26,6 +26,7 @@ class WorkspaceApplication {
   struct Host {
     luciole::WindowId id;
     luciole::WindowSurface surface;
+    std::string pendingActivationToken;
     std::unique_ptr<Node> root;
     // The root paints the one window background behind every area, so no seam or corner shows through.
     Flex* background = nullptr;
@@ -72,7 +73,10 @@ class WorkspaceApplication {
     int tabHoverDirection = 0;
     // A left press on empty tab strip, until it becomes a window move.
     WindowMoveGesture stripMove;
+    // The xdg_toplevel resize edges under the pointer while it rests on the window's resize border, 0 elsewhere.
+    std::uint32_t resizeEdges = 0;
     bool tabDrag = false, resizing = false, closed = false;
+    bool visibleOnOutput = true;
     bool decorated = false;
     bool stripVisible = true;
     bool tabsHidden = false;
@@ -97,8 +101,7 @@ public:
   SharedTextureCache& imageTextures();
 
   ~WorkspaceApplication();
-  void start(std::optional<luciole::Location> initial);
-  // Another launch of Luciole: one new window with a tab per location, focused with the launch's token.
+  // An initial or forwarded launch opens a tab per location and requests focus with the launch's token.
   void open(const luciole::InstanceRequest& request);
   // FileManager1 request: one new window, one tab per folder; items are selected in their parent.
   void show(const luciole::FileManagerRequest& request);
@@ -118,17 +121,20 @@ private:
   void clearExternalDrops();
   static void dispatch(InputDispatcher& dispatcher, const PointerEvent& event);
   luciole::WindowId newWindow(std::unique_ptr<FileChooserSession> chooser = nullptr);
+  // A detached tab already owns its pages and can skip the capacity check in newWindow().
+  luciole::WindowId createNativeWindow(std::unique_ptr<FileChooserSession> chooser = nullptr);
   // The window external opens reuse in single-window mode: the focused one, else the first live browser window.
   luciole::WindowId browsingWindow() const;
+  enum class PageSource { Folder, Launch };
   luciole::TabId newTab(
-      luciole::WindowId window, std::optional<luciole::Location> location, luciole::TabId duplicate = 0,
-      bool activate = true
+      luciole::WindowId window, std::optional<luciole::Location> location, PageSource source = PageSource::Folder,
+      luciole::TabId duplicate = 0, bool activate = true
   );
   luciole::TabId
   newPane(luciole::WindowId window, std::optional<luciole::Location> location, luciole::TabId duplicate = 0);
   luciole::TabId createPage(
       luciole::WindowId window, luciole::TabId id, std::optional<luciole::Location> location, luciole::TabId duplicate,
-      luciole::TabId previous
+      luciole::TabId previous, PageSource source
   );
   void select(luciole::WindowId window, luciole::TabId tab);
   void defer(
@@ -144,6 +150,9 @@ private:
   bool restoreLastWindow(luciole::WindowId window);
   bool restoreWindow(luciole::WindowId window, const luciole::SavedWindow& saved);
   void saveWindows(std::vector<luciole::SavedWindow> windows);
+  // Tracks the pointer on the resize border of a window Luciole decorates; a left press there resizes the window.
+  // True when it consumed the event.
+  bool resizeBorderPointer(Host& host, BrowserPage& active, const PointerEvent& event);
   // A pending move from an empty tab strip press; true when it consumed the event.
   bool stripMovePointer(Host& host, const PointerEvent& event);
   // Motion and release of a press held on a tab: reorders it, or detaches it into a new window. True when handled.
@@ -175,7 +184,9 @@ private:
   void syncTooltip(Host& host);
   // The window dispatcher's focus moved: the pages hear it and the pane that holds it becomes the active one.
   void focusChanged(Host& host, InputArea* focused);
-  void prepare(Host& host);
+  static bool windowVisible(const Host& host);
+  void syncHostVisibility(Host& host);
+  void prepare(Host& host, bool layout = true);
   // Points SVG icons of a theme that follows the color scheme at the current palette; true when that changed
   // what they draw.
   bool updateIconColorScheme();

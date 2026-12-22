@@ -4,7 +4,7 @@ Create, browse and extract archives without leaving Luciole.
 
 ## Create an archive
 
-Select native files or folders and choose **Compress**. Luciole creates ZIP, TAR and 7z archives. Compressed TAR variants (gzip, bzip2, XZ, Zstandard) depend on the installed archive library. When creating compressed archives, you can choose between Fast, Balanced and Maximum compression presets; uncompressed TAR skips this choice.
+Select native files or folders and choose **Compress**. Luciole creates ZIP, TAR and 7z archives. Compressed TAR variants (gzip, bzip2, XZ, Zstandard) depend on the installed archive library. When creating compressed archives, you can choose between Fast, Balanced and Maximum compression presets; uncompressed TAR skips this choice. The dialog opens on the format and preset you last used.
 
 Symbolic links are stored as links with their original target text, not their contents. Absolute, outside-folder, missing and cyclic targets can be archived this way.
 
@@ -19,7 +19,9 @@ Double-click, press `Enter` or choose **Open** on a supported local archive, or 
 - breadcrumbs for folders inside the archive
 - members with sortable **Name**, **Type**, **Size** and **Modified** columns
 
-Open a supported archive member to browse its contents inside Luciole. The breadcrumbs show the archive chain. `Alt+Left` returns to the outer archive with its folder, selection and scroll position restored; Up or `Backspace` at an archive's root also returns to its parent archive.
+Open a supported archive member to browse its contents inside Luciole. The breadcrumbs show the archive chain. Up or `Backspace` at an archive's root returns to its parent archive with its folder, selection and scroll position restored.
+
+The mouse Back and Forward buttons, `Alt+Left` and `Alt+Right` move through the folders you visited in the archive. When there is no earlier folder, Back returns to the outer archive, and at the outermost archive it closes the archive page. Until you navigate elsewhere, Forward reopens it at the same folder.
 
 Other members open in their associated application. Large members and nested archives stream into private temporary storage. Luciole checks available space when the output size is known and reports write failures if space runs out. There is no fixed member-size or member-count quota. Closing the archive view keeps externally opened files available. Temporary files can remain while the tab is available to reopen and are removed when Luciole exits. If another file operation is still finishing, Luciole says so instead of opening.
 
@@ -29,7 +31,7 @@ Select files or folders in the archive, then drag the selection onto a folder or
 
 Luciole prepares the selection in private temporary storage when the receiver requests it. Large selections may take time and need free space in `TMPDIR`. The receiving file manager handles name conflicts and the final copy. Keep Luciole running until the receiving application has finished. Cancelled drags that never reach a destination discard their prepared files; successfully dropped temporary files remain until Luciole exits.
 
-Luciole also registers itself for archive types, so you can choose it as the default application for archives, for example to open ones downloaded in a chat app. `luciole path/to/archive.zip` does the same from a terminal: Luciole opens the archive's folder and browses the archive there.
+You can choose Luciole as the default application for archives or run `luciole path/to/archive.zip` from a terminal. Luciole opens the containing folder and browses the archive there. It also checks the detected file type, so a ZIP file with a name like `package.xdc` opens the same way.
 
 ## Extract
 
@@ -39,7 +41,9 @@ A batch runs in selection order and appears as one job in **File Operations**, w
 
 Using **Extract Here** from the file view selects the successfully extracted folders, including numbered output folders. Failed or skipped archives do not become selected outputs. Navigating away while extraction runs keeps the selection in your new location.
 
-The **Extract…** and **Extract Here** buttons on an archive page act on its selected members, or on the whole archive when nothing is selected. Existing output folders use the normal conflict dialog, see [file operations](file-operations.md#resolve-name-conflicts).
+The **Extract…** and **Extract Here** buttons on an archive page act on its selected members, or on the whole archive when nothing is selected.
+
+If the output folder already exists, **Keep Both** extracts to a numbered folder beside it. For example, if `photos` exists, Luciole creates `photos (1)` and leaves `photos` untouched. You can also **Skip** the archive or **Cancel** the job. Extraction never replaces or merges an existing folder.
 
 You can also drop one archive on a folder and choose **Extract Here** from the menu.
 
@@ -54,13 +58,17 @@ Opening or dragging archive members, creating archives and provider scratch file
 | Input | Notes |
 |---|---|
 | ZIP, TAR, 7z, RAR | Depends on the archive capabilities available on your system |
-| Encrypted 7z | Needs a system 7-Zip executable |
-| Encrypted RAR | Needs a system 7-Zip executable |
+| Encrypted 7z | Needs a system 7-Zip or compatible p7zip executable |
+| Encrypted RAR | Needs a system 7-Zip executable with RAR decoding support |
 | Split ZIP `name.zip.001`, `.002`, ... | Select `.001`, with all contiguous parts beside it |
 | Spanned `.z01` sets | Not supported; split-archive creation is not supported either |
 | `dump.sql.gz` (`.gz`, `.bz2`, `.xz`, `.zst` without `.tar`) | Browses and extracts as one file without the suffix; size is unknown until extracted |
 
+Luciole refuses to open or extract a 7z archive if its start header is incomplete or fails its checksum.
+
 Luciole asks for a password when one is needed and never stores it.
+
+Member names beginning with `@` or containing wildcard characters are treated literally. Encrypted archives with control characters in member names can still be refused because the command-line archive provider cannot reliably address those names.
 
 > [!TIP]
 > Right-click an archive and choose **Open With** to open it in another installed application. Luciole has no preferred external archiver.

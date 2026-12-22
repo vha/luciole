@@ -8,6 +8,7 @@
 #include "browser/location_presentation.h"
 #include "config/keybinds.h"
 #include "config/settings.h"
+#include "config/view_preference_writer.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
@@ -94,9 +95,10 @@ namespace {
 
 ArchiveController::ArchiveController(
     PageContext& page, luciole::FileLauncher& launcher, luciole::FileIconCache& icons, WaylandConnection& connection,
-    DragDropController& dragDrop
+    DragDropController& dragDrop, luciole::ViewPreferenceWriter& preferences
 )
-    : m_page(page), m_launcher(launcher), m_icons(icons), m_connection(connection), m_dragDrop(dragDrop) {}
+    : m_page(page), m_launcher(launcher), m_icons(icons), m_connection(connection), m_dragDrop(dragDrop),
+      m_preferences(preferences) {}
 
 ArchiveController::~ArchiveController() {
   for (const auto& frame : std::views::reverse(m_frames)) {
@@ -143,6 +145,7 @@ void ArchiveController::extractHere(std::vector<luciole::Location> archives) {
 }
 
 void ArchiveController::browse(const luciole::Location& archive) {
+  m_reentry.reset();
   close();
   m_retiredBrowsers.reserve(m_retiredBrowsers.size() + m_frames.size());
   for (const auto& frame : m_frames | std::views::drop(1)) {
@@ -342,9 +345,8 @@ void ArchiveController::openDialog(
   const auto base = compress ? *parent : containingFolder(source);
   const auto archiveCount = compress ? 1 : sources.size();
   const bool batch = archiveCount > 1;
-  const std::string name = (sources.size() == 1 ? source.displayName().value_or(i18n::tr("archive.action.label"))
-                                                : i18n::tr("archive.action.label"))
-      + (formats.empty() ? ".zip" : std::string(formats.front().suffix));
+  const std::string name = sources.size() == 1 ? source.displayName().value_or(i18n::tr("archive.action.label"))
+                                               : i18n::tr("archive.action.label");
   auto root = std::make_unique<ArchiveDialog>(
       compress, name, luciole::locationEditText(compress || batch ? base : destination(source)),
       [this, sources = std::move(sources), selected = std::move(selected), base, compress](
@@ -381,10 +383,25 @@ void ArchiveController::openDialog(
         if (!started) {
           return i18n::tr("archive.error.start-failed");
         }
+        if (compress) {
+          // Save only the values that changed, so an untouched choice keeps following config.toml.
+          const auto& current = m_page.settings();
+          std::vector<luciole::OverrideEdit> edits;
+          if (format != current.archiveFormat) {
+            edits.emplace_back(luciole::BrowserPreference::ArchiveFormat, format);
+          }
+          if (level != current.archiveCompressionLevel) {
+            edits.emplace_back(luciole::BrowserPreference::ArchiveCompressionLevel, level);
+          }
+          if (!edits.empty()) {
+            m_preferences.submit(edits);
+          }
+        }
         m_page.dismissPopup();
         return {};
       },
-      [this] { m_page.dismissPopup(); }, archiveCount
+      [this] { m_page.dismissPopup(); }, archiveCount, m_page.settings().archiveFormat,
+      m_page.settings().archiveCompressionLevel
   );
   auto* dialog = root.get();
   m_page.showDialog(std::move(root), DialogWidth::Medium);
@@ -479,6 +496,8 @@ void ArchiveController::close() {
   m_page.focusFileList();
   auto* view = std::exchange(m_view, nullptr);
   auto removed = m_page.sceneRoot().removeChild(view);
+  // Refreshes the toolbar, whose Forward button can now reopen the archive.
+  m_page.requestSync();
   m_page.surface().requestLayout();
 }
 
@@ -562,6 +581,32 @@ void ArchiveController::sync() {
   }
 }
 
+void ArchiveController::navigateHistory(bool back) {
+  if (!m_view || m_view->navigateHistory(back) || !back) {
+    return;
+  }
+  if (m_frames.size() > 1) {
+    visit(m_frames.size() - 2);
+  } else {
+    m_reentry = Reentry{m_frames.front().source, m_view->position(), m_page.browser().contextSerial()};
+    deferClose();
+  }
+}
+
+bool ArchiveController::canReenter() const {
+  return !m_view && m_reentry && m_reentry->context == m_page.browser().contextSerial();
+}
+
+void ArchiveController::reenter() {
+  if (!canReenter()) {
+    return;
+  }
+  auto reentry = std::move(*m_reentry);
+  browse(reentry.source);
+  m_frames.back().position = std::move(reentry.position);
+  m_restorePosition = true;
+}
+
 bool ArchiveController::key(const KeyboardEvent& event) {
   if (!m_view) {
     return false;
@@ -570,9 +615,9 @@ bool ArchiveController::key(const KeyboardEvent& event) {
     if (!event.repeat && luciole::keybindMatches(luciole::KeybindCommand::Cancel, event.sym, event.modifiers)) {
       deferClose();
     } else if (!event.repeat && luciole::keybindMatches(luciole::KeybindCommand::Back, event.sym, event.modifiers)) {
-      if (m_frames.size() > 1) {
-        visit(m_frames.size() - 2);
-      }
+      navigateHistory(true);
+    } else if (!event.repeat && luciole::keybindMatches(luciole::KeybindCommand::Forward, event.sym, event.modifiers)) {
+      navigateHistory(false);
     } else if (
         !event.repeat && luciole::keybindMatches(luciole::KeybindCommand::FocusNext, event.sym, event.modifiers)
     ) {

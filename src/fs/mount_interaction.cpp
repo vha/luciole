@@ -41,6 +41,7 @@ luciole::MountInteraction::MountInteraction(MountPurpose purpose) : m_state(std:
       m_state->operation.get(), "ask-password",
       G_CALLBACK((+[](GMountOperation* operation, const char* message, const char* user, const char* domain,
                       GAskPasswordFlags flags, gpointer data) {
+        // The default handler would queue an unhandled reply that races the user's answer.
         g_signal_stop_emission_by_name(operation, "ask-password");
         const auto state = static_cast<State*>(data)->shared_from_this();
         constexpr unsigned supported = G_ASK_PASSWORD_NEED_PASSWORD

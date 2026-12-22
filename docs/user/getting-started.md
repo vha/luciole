@@ -10,11 +10,14 @@ Start Luciole, learn the window layout and pick up the shortcuts you will use mo
 luciole
 luciole /path/to/folder
 luciole 'file:///path/to/folder'
+luciole /path/to/archive.zip
 ```
 
-Without an argument, Luciole opens Home. Pass one directory path or URI to start elsewhere. A relative path names a folder under the directory where you ran the command. Remote addresses need the matching system backend; see [Network folders](network.md).
+Without an argument, Luciole opens Home. Pass a folder path, a URI or a [supported local archive](archives.md#browse-an-archive) to start elsewhere. Relative paths start in the directory where you ran the command. Remote addresses need the matching system backend. See [Network folders](network.md).
 
 All windows share one Luciole process. Starting `luciole` while it runs opens a new window in that process, which costs far less memory than a separate instance. The process exits when its last window closes.
+
+When you launch Luciole from a desktop menu or dock, Luciole requests focus as soon as the new window appears. This lets the desktop clear its busy pointer. Your compositor decides whether to focus the window.
 
 | Command | Effect |
 |---|---|
@@ -38,6 +41,8 @@ From top to bottom:
 - **File area**: the folder contents in grid, list or column view.
 - **Preview**: details of the selected file; toggle it with `F8`.
 - **Status bar**: action messages, search and selection results. **Settings → Appearance → Always Show Status Bar** keeps it visible when idle.
+
+Right-click a file or empty space to open its context menu. Hover over an enabled item with an arrow to open its submenu, or highlight it with the keyboard and press `Right`.
 
 ## Learn the essential shortcuts
 

@@ -530,7 +530,6 @@ struct luciole::WsDiscovery::State : std::enable_shared_from_this<State> {
         record->second.requested.clear();
       }
     }
-    snapshot.searching = false;
     if (event.metadata
         && active
         && record->second.server.peer == event.peer
@@ -564,7 +563,7 @@ struct luciole::WsDiscovery::State : std::enable_shared_from_this<State> {
       (void)key;
       record.requested.clear();
     }
-    snapshot.searching = records.empty();
+    snapshot.searching = true;
     snapshot.error.reset();
     if (!expiry) {
       expiry = g_timeout_add_seconds_full(

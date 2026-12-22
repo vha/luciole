@@ -4,7 +4,16 @@
 #include "xdg-activation-v1-client-protocol.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <utility>
+
+std::string luciole::takeStartupActivationToken() {
+  const char* value = std::getenv("XDG_ACTIVATION_TOKEN");
+  std::string token = value ? value : "";
+  ::unsetenv("XDG_ACTIVATION_TOKEN");
+  ::unsetenv("DESKTOP_STARTUP_ID");
+  return token;
+}
 
 struct luciole::LaunchActivation::Pending {
   LaunchActivation& owner;

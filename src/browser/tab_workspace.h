@@ -20,6 +20,8 @@ namespace luciole {
   class TabWorkspace {
   public:
     static constexpr std::size_t tabLimit = 32;
+    // Closed tabs keep their layouts until reopened or evicted.
+    std::size_t openTabCount() const { return m_layouts.size() - m_closed.size(); }
     WindowId addWindow();
     // A background tab leaves the current tab and its split/focus untouched.
     // The first tab of an empty window is always activated.

@@ -25,6 +25,9 @@ namespace luciole {
     TemplateRevision revision;
     // A linked template's revision describes its regular-file target.
     bool symlink = false;
+    // Filename-only GIO content type guess; both empty when unknown.
+    std::string contentType;
+    std::string genericIconName;
   };
   struct TemplateListing {
     std::vector<DocumentTemplate> items;

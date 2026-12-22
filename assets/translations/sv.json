@@ -61,7 +61,7 @@
       "needs-native": "Öppna först en tillgänglig mapp i det lokala filsystemet.",
       "needs-open": "Öppna en mapp först.",
       "needs-phone-storage": "Öppna först ett lagringsutrymme på telefonen.",
-      "needs-supported": "Öppna först en tillgänglig lokal mapp eller en fjärrmapp som stöds.",
+      "needs-supported": "Öppna först en tillgänglig lokal mapp, en mapp på en enhet eller en fjärrmapp som stöds.",
       "normal-access": "Återgå till normal åtkomst",
       "open-admin": "Öppna som administratör",
       "open-individually": "Öppna mappar var för sig.",
@@ -79,6 +79,7 @@
       "add-separator": "Lägg till avskiljare nedanför",
       "change-icon": "Byt ikon…",
       "close-pane": "Stäng delvy",
+      "close-window": "Stäng fönster",
       "copy-location": "Kopiera plats",
       "copy-other-pane": "Kopiera till andra delvyn",
       "empty-trash": "Töm papperskorgen…",
@@ -109,6 +110,7 @@
       "reset-column-visibility": "Återställ kolumnsynlighet",
       "reset-column-width": "Återställ kolumnbredd",
       "reset-column-widths": "Återställ alla kolumnbredder",
+      "search-field": "Sökfält",
       "separator-missing": "Den här avskiljaren är inte längre tillgänglig.",
       "show-all-columns": "Visa alla kolumner",
       "sibling-folders": "Mappar på samma nivå",
@@ -207,7 +209,7 @@
       "label": "Markering…",
       "listing-unavailable": "Listan är inte tillgänglig för markering.",
       "metadata-missing": "Objektets metadata är inte tillgängliga. Uppdatera och försök igen.",
-      "needs-accessible": "Markera tillgängliga lokala filer eller mappar, eller fjärrobjekt som stöds, utanför papperskorgen.",
+      "needs-accessible": "Markera tillgängliga filer eller mappar utanför papperskorgen, lokalt, på en enhet eller på en fjärrplats som stöds.",
       "needs-item": "Markera först ett objekt.",
       "needs-link": "Markera en länk.",
       "needs-local-idle": "Markera en lokal mapp och vänta tills filoperationerna är klara.",
@@ -240,7 +242,7 @@
       "empty": "Töm papperskorgen…",
       "loading": "Vänta tills papperskorgen har lästs in.",
       "move": "Flytta till papperskorgen",
-      "needs-deletable": "Markera objekt i det lokala filsystemet som kan tas bort och som ligger utanför papperskorgen.",
+      "needs-deletable": "Markera objekt som kan tas bort på en plats som stöds.",
       "needs-trashed": "Markera först objekt direkt i papperskorgen.",
       "origin-unavailable": "Den ursprungliga platsen är inte tillgänglig.",
       "origin-unavailable-some": "Den ursprungliga platsen är inte tillgänglig för ett eller flera markerade objekt.",
@@ -349,6 +351,7 @@
     "error": {
       "backend-failed": "Arkivets bakomliggande funktion misslyckades.",
       "cancelled": "Arkivåtgärden avbröts.",
+      "damaged": "Arkivet är skadat eller ofullständigt.",
       "expanded-size-limit": "Arkivet överskrider gränsen för uppackad storlek.",
       "extract-start-failed": "Kunde inte starta uppackningen.",
       "item-open-failed": "Kunde inte öppna arkivobjekt",
@@ -482,6 +485,7 @@
       "command-required": "Krypterade 7z- och RAR-arkiv kräver att 7-Zip-kommandot (7zz eller 7z) är installerat.",
       "encrypted-links-unsupported": "Krypterade metadata för 7z-länkar stöds ännu inte.",
       "extract-limit": "7-Zip-kommandot kunde inte packa upp arkivet inom sina gränser.",
+      "header-invalid": "7z-arkivets huvud är skadat eller ofullständigt.",
       "header-unlock-failed": "Kunde inte låsa upp 7z-huvudet.",
       "listing-invalid": "7-Zip-kommandot returnerade en ogiltig lista.",
       "members-unlock-failed": "Kunde inte låsa upp markerade 7z-poster.",
@@ -893,6 +897,7 @@
     },
     "kind": {
       "archive": "Arkivoperation",
+      "archive-drag": "Förbered dragning från arkiv",
       "batch-rename": "Byt namn på flera objekt",
       "copy": "Kopiera filer",
       "create-document": "Skapa dokument",
@@ -1919,7 +1924,7 @@
       "label": "Kompakta snabbmenyer"
     },
     "confirm-deletion": {
-      "hint": "Fråga innan filer tas bort utan papperskorgen. Tömning av papperskorgen kräver alltid bekräftelse",
+      "hint": "Fråga innan objekt tas bort permanent. Bekräftelse krävs alltid när papperskorgen inte är tillgänglig eller när den ska tömmas.",
       "label": "Bekräfta permanent borttagning"
     },
     "confirm-removal": {
@@ -2145,6 +2150,10 @@
       "placeholder": "Sök i inställningar",
       "title": "Inställningar – Sök"
     },
+    "search-field": {
+      "hint": "Visas fortfarande vid sökning eller filtrering",
+      "label": "Sökfält"
+    },
     "section": {
       "appearance": "Utseende",
       "file-picker": "Filväljare",
@@ -2163,7 +2172,7 @@
       "label": "Visa säkerhetskopior (*~)"
     },
     "show-delete": {
-      "hint": "Shift+Delete fungerar oavsett inställning",
+      "hint": "Visa även denna åtgärd där alternativet Flytta till papperskorgen är tillgängligt",
       "label": "Visa Ta bort permanent i snabbmenyer"
     },
     "show-drives": {
@@ -2249,6 +2258,10 @@
     "terminal-command": {
       "hint": "Till exempel foot eller kitty. Lämna tomt för att använda $TERMINAL, därefter automatisk identifiering.",
       "label": "Terminalkommando"
+    },
+    "thumbnail-checkerboard": {
+      "hint": "Visa ett rutmönster bakom genomskinliga områden i miniatyrbilder",
+      "label": "Rutmönster för transparens"
     },
     "thumbnail-size-limit": {
       "hint": "Större filer får inga miniatyrbilder; video och ljud omfattas inte av gränsen",
@@ -2470,6 +2483,7 @@
       "home": "Hem",
       "music": "Musik",
       "pictures": "Bilder",
+      "projects": "Projekt",
       "public": "Publikt",
       "templates": "Mallar",
       "trash": "Papperskorg",
@@ -2653,6 +2667,7 @@
       "clone-failed": "Kunde inte klona källan",
       "close-failed": "Kunde inte stänga kopierad fil",
       "copy-failed": "Kunde inte kopiera källan",
+      "crosses-mount": "Kan inte ta bort objekt över en monteringsgräns.",
       "inspect-failed": "Kunde inte granska objektet",
       "inspect-parent-failed": "Kunde inte granska överordnad mapp",
       "link-metadata-failed": "Kunde inte bevara länkmetadata",
@@ -2664,6 +2679,7 @@
       "read-folder-failed": "Kunde inte läsa mappen",
       "readlink-failed": "Kunde inte läsa symbolisk länk",
       "remove-source-failed": "Kunde inte ta bort den kopierade källan",
+      "size-mismatch": "Den kopierade filens storlek överensstämmer inte med originalfilens.",
       "source-changed": "Källan ändrades under överföringen.",
       "source-folder-changed": "Källmappen ändrades.",
       "special-file": "Specialfiler kan inte överföras.",
@@ -2745,7 +2761,7 @@
       "request-extraction": "Kunde inte begära uppackning: {error}",
       "trash-move-start": "Kunde inte börja flytta objekten ut ur papperskorgen.",
       "trash-source": "Flytta objekt direkt från papperskorgen till en lokal mapp.",
-      "unsupported-location": "Filöverföringar stöder lokala mappar och monterade SFTP-, SMB- eller WebDAV-mappar utanför papperskorgen."
+      "unsupported-location": "Filöverföringar kräver platser som stöds utanför papperskorgen, lokalt, på en enhet eller på en monterad fjärrplats."
     },
     "history-tree": {
       "cancelled": "Registrering av överföringshistorik avbröts.",
@@ -2857,7 +2873,7 @@
       "symlink-failed": "Kunde inte skapa symbolisk länk",
       "symlink-namespace": "Symboliska länkar kräver samma lokala namnrymd eller SFTP-servernamnrymd.",
       "too-many-sources": "För många överföringskällor.",
-      "unsupported-location": "Den här överföringen kräver lokala platser eller monterade SFTP-, SMB- eller WebDAV-platser."
+      "unsupported-location": "Den här överföringen kräver platser som stöds, lokalt, på en enhet eller på en monterad fjärrplats."
     },
     "provider-item": {
       "cancelled": "Åtgärden avbröts.",
@@ -2989,9 +3005,13 @@
       "place-failed": "Kunde inte placera objektet på målet",
       "prepare-failed": "Kunde inte förbereda målet",
       "previous-retained": "Det tidigare målobjektet ändrades och sparades i {name}",
+      "rclone-copy-only": "Endast vanliga filer och mappar kan kopieras till en rclone-montering. Använd Kopiera och kontrollera uppladdningen innan originalen tas bort.",
+      "rclone-partial": "{error} Kontrollera om det finns ofullständiga filer i {path}.",
+      "rclone-replace": "Den här rclone-monteringen kan inte ersätta befintliga objekt på ett säkert sätt. Välj Behåll båda eller Hoppa över.",
       "remove-merged-failed": "Kunde inte ta bort den tomma sammanslagna källmappen",
       "remove-staging-failed": "Kunde inte ta bort mellanlagringen före sammanslagning: {name}",
       "replace-removes-source": "Ersättningen skulle ta bort överföringskällan.",
+      "replace-unsupported": "Det här filsystemet kan inte ersätta befintliga objekt på ett säkert sätt. Välj Behåll båda eller Hoppa över.",
       "source-changed": "Källmappen ändrades.",
       "source-replaced": "Källmappen flyttades eller ersattes.",
       "special-file": "Specialfiler kan inte överföras.",

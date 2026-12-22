@@ -79,6 +79,7 @@ luciole::FileError luciole::directoryOpenError(const Location& location, FileErr
     error.message = i18n::tr("location.backend.admin-unavailable");
     return error;
   }
+  // Name only the scheme: the address may carry credentials.
   error.message = i18n::tr("location.backend.scheme-unavailable", "scheme", scheme.get());
   return error;
 }

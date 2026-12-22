@@ -2,7 +2,9 @@
 #include "event_loop/glib_poll_source.h"
 #include "fs/drive_monitor.h"
 #include "fs/gio_interop.h"
+#include "fs/location_mount.h"
 #include "fs/system_mounts.h"
+#include "render/scene/input_area.h"
 #include "test_check.h"
 #include "ui/browser/places_sidebar.h"
 #include "ui/controls/label.h"
@@ -16,6 +18,7 @@
 #include <print>
 #include <string>
 #include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
   namespace fs = std::filesystem;
@@ -72,6 +75,7 @@ namespace {
     char* activationUri;
     GDrive* drive;
     GMount* mount;
+    unsigned mountRequests;
   };
   struct MockVolumeClass {
     GObjectClass parent;
@@ -175,6 +179,14 @@ namespace {
   }
 
   void volumeInterface(GVolumeIface* iface) {
+    iface->mount_fn = +[](GVolume* source, GMountMountFlags, GMountOperation*, GCancellable* token,
+                          GAsyncReadyCallback callback, gpointer data) {
+      ++reinterpret_cast<MockVolume*>(source)->mountRequests;
+      const luciole::GioPtr<GTask> task(g_task_new(source, token, callback, data));
+      g_task_return_new_error(task.get(), G_IO_ERROR, G_IO_ERROR_CANCELLED, "Cancelled by fixture");
+    };
+    iface->mount_finish =
+        +[](GVolume*, GAsyncResult* result, GError** error) { return g_task_propagate_boolean(G_TASK(result), error); };
     iface->get_name = +[](GVolume* v) { return g_strdup(reinterpret_cast<MockVolume*>(v)->name); };
     iface->get_identifier = +[](GVolume* source, const char* kind) -> char* {
       const auto* volume = reinterpret_cast<MockVolume*>(source);
@@ -584,16 +596,15 @@ namespace {
     TEST_CHECK(collectDriveOrder() == expectedDriveOrder);
     TEST_CHECK(sidebarLabels(sidebar) == expectedSidebarLabels);
 
-    // Tree mode reflects the newly mounted entries in the same section order.
+    // The tree keeps every drive in the same slot across mount changes.
+    const std::vector<std::string> treeLabels{"Folders",  "Home",       "Trash",     "File System", "Games",
+                                              "Arch ISO", "Backup.zip", "USB Drive", "SD Card",     "Phone",
+                                              "Network",  "TV",         "Archive",   "Cloud",       "Filmes"};
     sidebar.setTreeEnabled(true);
-    TEST_CHECK(
-        sidebarLabels(sidebar)
-        == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Arch ISO", "Backup.zip", "USB Drive", "SD Card", "Phone",
-             "Network", "Archive", "Filmes"}
-        )
-    );
-    sidebar.setTreeEnabled(false);
+    TEST_CHECK(sidebarLabels(sidebar) == treeLabels);
+    const auto sdRoot = luciole::Location::fromUri(sdUri);
+    const auto sdRect = sidebar.folderRect(sdRoot);
+    TEST_CHECK(sdRect);
 
     std::vector<luciole::GioPtr<GMount>> removedMounts;
     for (auto* volume : {loopIso.get(), sdCard.get(), networkNfs.get()}) {
@@ -609,6 +620,13 @@ namespace {
     TEST_CHECK(!drives.find("volume:uuid-sd")->root.has_value());
     TEST_CHECK(!drives.find("volume:nas.local:/export/archive")->root.has_value());
     TEST_CHECK(collectDriveOrder() == expectedDriveOrder);
+    TEST_CHECK(sidebarLabels(sidebar) == treeLabels);
+    const auto x = sdRect->x + sdRect->width / 2;
+    const auto y = sdRect->y + sdRect->height / 2;
+    TEST_CHECK(!sidebar.folderRect(sdRoot));
+    TEST_CHECK(!sidebar.folderAt(x, y));
+    TEST_CHECK(!sidebar.dropSlot(x, y));
+    sidebar.setTreeEnabled(false);
     TEST_CHECK(sidebarLabels(sidebar) == expectedSidebarLabels);
 
     // Show Drives hides Drives, Removable, and remote shares; Remote still shows Network while Show Network is on.
@@ -627,15 +645,10 @@ namespace {
         )
     );
 
-    // Tree mode lists mounted drives and configured system automounts under Folders in the same group order.
+    // Tree mode has the same visibility controls as the flat sidebar.
     sidebar.setShowNetwork(true);
     sidebar.setTreeEnabled(true);
-    TEST_CHECK(
-        sidebarLabels(sidebar)
-        == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Network", "Filmes"}
-        )
-    );
+    TEST_CHECK(sidebarLabels(sidebar) == treeLabels);
     sidebar.setShowDrives(false);
     TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Home", "Trash", "Network"}));
     sidebar.setShowNetwork(false);
@@ -644,7 +657,8 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Filmes"}
+            {"Folders", "Home", "Trash", "File System", "Games", "Arch ISO", "Backup.zip", "USB Drive", "SD Card",
+             "Phone", "TV", "Archive", "Cloud", "Filmes"}
         )
     );
 
@@ -709,6 +723,79 @@ namespace {
     currentVolumes = {isoCopyA.get(), isoCopyB.get()};
     g_signal_emit_by_name(activeMonitor, "volume-added", isoCopyA.get());
     TEST_CHECK(drives.find("volume:/dev/loop2") != nullptr && drives.find("volume:/dev/loop3") != nullptr);
+    std::vector<std::string> opened, menus;
+    sidebar.setDriveOpenCallback([&](const std::string& key) { opened.push_back(key); });
+    sidebar.setDriveContextCallback([&](const std::string& key, float, float) { menus.push_back(key); });
+    sidebar.invalidate();
+    TEST_CHECK(
+        sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Home", "Trash", "File System", "Copy", "Copy"})
+    );
+    auto* tree = sidebar.focusArea(homePin.location);
+    TEST_CHECK(tree);
+    tree->dispatchKey(XKB_KEY_End, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Right, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Menu, 0, 0, true);
+    TEST_CHECK(opened.empty());
+    TEST_CHECK(menus == std::vector<std::string>({"volume:/dev/loop3"}));
+    tree->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Up, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    TEST_CHECK(opened == std::vector<std::string>({"volume:/dev/loop3", "volume:/dev/loop2"}));
+
+    // A drive mounted at an existing pin leaves the pin as the only row for that location.
+    setVolumeMount(isoCopyA.get(), homePin.location.uri().c_str());
+    const luciole::GioPtr<GMount> pinnedMount(g_volume_get_mount(isoCopyA.get()));
+    g_signal_emit_by_name(activeMonitor, "mount-added", pinnedMount.get());
+    sidebar.invalidate();
+    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Home", "Trash", "File System", "Copy"}));
+    tree->dispatchKey(XKB_KEY_End, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    TEST_CHECK(opened.size() == 3 && opened.back() == "volume:/dev/loop3");
+
+    // A provider can report the same UUID without a block device. The new volume may even appear first.
+    const auto alpha = makeVolume({.name = "Alpha", .id = "shared", .drive = mediaDrive.get()});
+    const auto bravo = makeVolume({.name = "Bravo", .id = "shared", .drive = mediaDrive.get()});
+    currentVolumes = {alpha.get()};
+    g_signal_emit_by_name(activeMonitor, "volume-added", alpha.get());
+    const auto alphaKey = drives.drives().back().key;
+    currentVolumes = {bravo.get(), alpha.get()};
+    g_signal_emit_by_name(activeMonitor, "volume-added", bravo.get());
+    sidebar.invalidate();
+    const std::vector<std::string> both{"Folders", "Home", "Trash", "File System", "Alpha", "Bravo"};
+    TEST_CHECK(sidebarLabels(sidebar) == both);
+    const auto bravoKey = drives.drives().back().key;
+    TEST_CHECK(alphaKey != bravoKey);
+    std::ranges::reverse(currentVolumes);
+    g_signal_emit_by_name(activeMonitor, "volume-changed", alpha.get());
+    sidebar.invalidate();
+    TEST_CHECK(sidebarLabels(sidebar) == both);
+
+    luciole::LocationMount request;
+    bool done = false;
+    sidebar.setDriveOpenCallback([&](const std::string& key) {
+      done = false;
+      drives.mount(key, request, [&](const auto&) { done = true; });
+    });
+    tree->dispatchKey(XKB_KEY_End, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    waitUntil([&] { return done; });
+    TEST_CHECK(reinterpret_cast<MockVolume*>(bravo.get())->mountRequests == 1);
+    TEST_CHECK(reinterpret_cast<MockVolume*>(alpha.get())->mountRequests == 0);
+    tree->dispatchKey(XKB_KEY_Up, 0, 0, true);
+    tree->dispatchKey(XKB_KEY_Return, 0, 0, true);
+    waitUntil([&] { return done; });
+    TEST_CHECK(reinterpret_cast<MockVolume*>(alpha.get())->mountRequests == 1);
+
+    currentVolumes = {bravo.get()};
+    g_signal_emit_by_name(activeMonitor, "volume-removed", alpha.get());
+    g_signal_emit_by_name(activeMonitor, "volume-changed", bravo.get());
+    TEST_CHECK(!drives.find(alphaKey));
+    TEST_CHECK(drives.drives().back().key == bravoKey);
+
+    // A block device reported later must still match the corresponding system mount.
+    reinterpret_cast<MockVolume*>(bravo.get())->unixDevice = g_strdup("/dev/sdb1");
+    g_signal_emit_by_name(activeMonitor, "volume-changed", bravo.get());
+    TEST_CHECK(drives.drives().back().key == "volume:/dev/sdb1");
   }
 } // namespace
 
